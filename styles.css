@@ -541,6 +541,16 @@ button:active:not(:disabled) {
 .input:focus { border-color: var(--accent); }
 .input::placeholder { color: var(--text-dim); }
 
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 /* Lists */
 .row-list {
   list-style: none;
@@ -627,6 +637,90 @@ tr.qual-wildcard td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
   background: var(--accent-soft);
   color: #6ee7b7;
   font-weight: 600;
+}
+
+/* Responsive Group Stage Layout */
+.group-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr);
+}
+
+.group-table-col {
+  min-width: 0;
+  border-right: 1px solid var(--border);
+}
+
+.group-matches-col {
+  min-width: 0;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.round-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.round-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.round-pills::-webkit-scrollbar { display: none; }
+
+.round-pill {
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.round-pill:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.round-pill.active {
+  color: var(--text);
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+
+.round-matches-list {
+  display: grid;
+  gap: 10px;
+}
+
+@media (max-width: 900px) {
+  .group-body {
+    grid-template-columns: 1fr;
+  }
+  .group-table-col {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .round-matches-list {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    gap: 12px;
+    padding-bottom: 6px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .round-matches-list .match-card {
+    flex: 0 0 82%;
+    max-width: 320px;
+    scroll-snap-align: start;
+  }
 }
 
 /* Bracket */

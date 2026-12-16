@@ -32,6 +32,8 @@
     edit: '<svg class="icon" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>',
     info: '<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
     grip: '<svg class="icon" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg>',
+    left: '<svg class="icon" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>',
+    right: '<svg class="icon" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>',
   };
 
   let state = {
@@ -41,6 +43,7 @@
     tournaments: loadTournaments(),
     selectedId: null,
     activeTab: 'overview',
+    groupRoundView: {},
   };
 
   function getAdminPass() {
@@ -1136,7 +1139,7 @@
                     ${metrics.map((m) => `
                       <div class="field">
                         <label>${esc(m.name)}</label>
-                        <input type="number" step="any" required class="input mono" data-pid="${p.id}" data-mid="${m.id}" value="${esc(localScores[p.id][m.id])}" placeholder="0" />
+                        <input type="number" inputmode="decimal" step="any" required class="input mono" data-pid="${p.id}" data-mid="${m.id}" value="${esc(localScores[p.id][m.id])}" placeholder="0" />
                       </div>
                     `).join('')}
                   </div>
@@ -1560,6 +1563,15 @@
       ${t.groups.map((g) => {
         const rows = byGroup[g.id] || [];
         const matches = t.groupMatches.filter((m) => m.groupId === g.id);
+        const roundNums = [...new Set(matches.map((m) => m.roundNumber))].sort((a, b) => a - b);
+        const firstPending = matches.find((m) => !m.completed);
+        const defaultRound = firstPending ? firstPending.roundNumber : (roundNums[roundNums.length - 1] || 1);
+        const selectedRound = roundNums.includes(state.groupRoundView[g.id])
+          ? state.groupRoundView[g.id]
+          : defaultRound;
+        const roundIdx = roundNums.indexOf(selectedRound);
+        const visibleMatches = matches.filter((m) => m.roundNumber === selectedRound);
+
         return `
           <div class="panel mb-4" style="padding:0;overflow:hidden;">
             <div class="flex justify-between items-center" style="padding:14px 18px;border-bottom:1px solid var(--border);">
@@ -1567,73 +1579,89 @@
               <span class="text-xs text-dim">${rules.wildcardCount > 0 ? 'Verde: direto · Âmbar: melhor geral' : 'Verde: classificado'}</span>
             </div>
 
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>Jogador</th>
-                    <th class="text-center">J</th>
-                    ${t.scoring.system === 'result' ? '<th class="text-center">V</th><th class="text-center">E</th><th class="text-center">D</th>' : ''}
-                    <th class="text-right">${t.scoring.system === 'cumulative' ? 'Total' : 'Pts'}</th>
-                    <th class="text-right">Média</th>
-                    ${t.metrics.map((m) => `<th class="text-right">${esc(m.name)}</th>`).join('')}
-                    <th class="text-right">Saldo</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${rows.map((r) => `
-                    <tr class="${r.qualificationType === 'direct' ? 'qual-direct' : r.qualificationType === 'wildcard' ? 'qual-wildcard' : ''}">
-                      <td class="mono text-muted">${r.rankInGroup}</td>
-                      <td class="font-semibold">${esc(r.participantName)}</td>
-                      <td class="text-center mono">${r.played}</td>
-                      ${t.scoring.system === 'result' ? `
-                        <td class="text-center mono">${r.wins}</td>
-                        <td class="text-center mono text-muted">${r.draws}</td>
-                        <td class="text-center mono text-muted">${r.losses}</td>
-                      ` : ''}
-                      <td class="text-right mono font-semibold" style="color:var(--accent)">${fmtNum(r.tablePoints)}</td>
-                      <td class="text-right mono text-muted">${r.avgTablePoints.toFixed(2)}</td>
-                      ${t.metrics.map((m) => `<td class="text-right mono">${fmtNum(r.metricTotals[m.id] || 0)}</td>`).join('')}
-                      <td class="text-right mono text-muted">${r.scoreDiff > 0 ? '+' : ''}${fmtNum(r.scoreDiff)}</td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
-            </div>
+            <div class="group-body">
+              <div class="group-table-col">
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Jogador</th>
+                        <th class="text-center">J</th>
+                        ${t.scoring.system === 'result' ? '<th class="text-center">V</th><th class="text-center">E</th><th class="text-center">D</th>' : ''}
+                        <th class="text-right">${t.scoring.system === 'cumulative' ? 'Total' : 'Pts'}</th>
+                        <th class="text-right">Média</th>
+                        ${t.metrics.map((m) => `<th class="text-right">${esc(m.name)}</th>`).join('')}
+                        <th class="text-right">Saldo</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${rows.map((r) => `
+                        <tr class="${r.qualificationType === 'direct' ? 'qual-direct' : r.qualificationType === 'wildcard' ? 'qual-wildcard' : ''}">
+                          <td class="mono text-muted">${r.rankInGroup}</td>
+                          <td class="font-semibold">${esc(r.participantName)}</td>
+                          <td class="text-center mono">${r.played}</td>
+                          ${t.scoring.system === 'result' ? `
+                            <td class="text-center mono">${r.wins}</td>
+                            <td class="text-center mono text-muted">${r.draws}</td>
+                            <td class="text-center mono text-muted">${r.losses}</td>
+                          ` : ''}
+                          <td class="text-right mono font-semibold" style="color:var(--accent)">${fmtNum(r.tablePoints)}</td>
+                          <td class="text-right mono text-muted">${r.avgTablePoints.toFixed(2)}</td>
+                          ${t.metrics.map((m) => `<td class="text-right mono">${fmtNum(r.metricTotals[m.id] || 0)}</td>`).join('')}
+                          <td class="text-right mono text-muted">${r.scoreDiff > 0 ? '+' : ''}${fmtNum(r.scoreDiff)}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
 
-            <div style="padding:16px;border-top:1px solid var(--border);">
-              <div class="grid-3">
-                ${matches.map((m) => {
-                  const is1v1 = t.matchMode === '1v1' && m.participantIds.length === 2;
-                  return `
-                    <div class="match-card ${m.completed ? 'done' : ''}">
-                      <div class="flex justify-between text-xs text-dim">
-                        <span class="mono">R${m.roundNumber}</span>
-                        <span>${m.completed ? 'Salvo' : 'Pendente'}</span>
+              <div class="group-matches-col">
+                <div class="round-nav">
+                  <button class="icon-btn" data-g-prev="${g.id}" ${roundIdx <= 0 ? 'disabled' : ''} aria-label="Rodada anterior">${SVG.left}</button>
+                  <div class="round-pills">
+                    ${roundNums.map((rNum) => `
+                      <button class="round-pill ${rNum === selectedRound ? 'active' : ''}" data-g-round="${g.id}:${rNum}">
+                        Rodada ${rNum}
+                      </button>
+                    `).join('')}
+                  </div>
+                  <button class="icon-btn" data-g-next="${g.id}" ${roundIdx >= roundNums.length - 1 ? 'disabled' : ''} aria-label="Próxima rodada">${SVG.right}</button>
+                </div>
+
+                <div class="round-matches-list">
+                  ${visibleMatches.map((m) => {
+                    const is1v1 = t.matchMode === '1v1' && m.participantIds.length === 2;
+                    return `
+                      <div class="match-card ${m.completed ? 'done' : ''}">
+                        <div class="flex justify-between text-xs text-dim">
+                          <span class="mono">Rodada ${m.roundNumber}</span>
+                          <span>${m.completed ? 'Salvo' : 'Pendente'}</span>
+                        </div>
+                        ${m.participantIds.map((pid) => {
+                          const tot = m.completed ? calculateMatchTotal(m.scores[pid], t.metrics) : null;
+                          let isWin = false;
+                          if (is1v1 && m.completed) {
+                            const other = m.participantIds.find((x) => x !== pid);
+                            isWin = tot > calculateMatchTotal(m.scores[other], t.metrics);
+                          }
+                          return `
+                            <div class="match-player ${isWin ? 'win' : ''}">
+                              <span>${esc(pMap.get(pid) || '')}</span>
+                              <span class="mono">${tot !== null ? fmtNum(tot) : '—'}</span>
+                            </div>
+                          `;
+                        }).join('')}
+                        ${admin && !koStarted ? `
+                          <button class="btn btn-secondary btn-sm" data-edit-gm="${m.id}">
+                            ${SVG.edit} ${m.completed ? 'Editar' : 'Registrar'}
+                          </button>
+                        ` : ''}
                       </div>
-                      ${m.participantIds.map((pid) => {
-                        const tot = m.completed ? calculateMatchTotal(m.scores[pid], t.metrics) : null;
-                        let isWin = false;
-                        if (is1v1 && m.completed) {
-                          const other = m.participantIds.find((x) => x !== pid);
-                          isWin = tot > calculateMatchTotal(m.scores[other], t.metrics);
-                        }
-                        return `
-                          <div class="match-player ${isWin ? 'win' : ''}">
-                            <span>${esc(pMap.get(pid) || '')}</span>
-                            <span class="mono">${tot !== null ? fmtNum(tot) : '—'}</span>
-                          </div>
-                        `;
-                      }).join('')}
-                      ${admin && !koStarted ? `
-                        <button class="btn btn-secondary btn-sm" data-edit-gm="${m.id}">
-                          ${SVG.edit} ${m.completed ? 'Editar' : 'Registrar'}
-                        </button>
-                      ` : ''}
-                    </div>
-                  `;
-                }).join('')}
+                    `;
+                  }).join('')}
+                </div>
               </div>
             </div>
           </div>
@@ -1898,6 +1926,50 @@
     }
 
     const pMap = new Map(selected.participants.map((p) => [p.id, p.name]));
+
+    // Round navigation per group
+    app.querySelectorAll('[data-g-round]').forEach((btn) => {
+      btn.onclick = () => {
+        const [gid, rStr] = btn.dataset.gRound.split(':');
+        state.groupRoundView[gid] = Number(rStr);
+        render();
+      };
+    });
+
+    app.querySelectorAll('[data-g-prev]').forEach((btn) => {
+      btn.onclick = () => {
+        const gid = btn.dataset.gPrev;
+        const gMatches = selected.groupMatches.filter((m) => m.groupId === gid);
+        const rounds = [...new Set(gMatches.map((m) => m.roundNumber))].sort((a, b) => a - b);
+        const firstPending = gMatches.find((m) => !m.completed);
+        const cur = rounds.includes(state.groupRoundView[gid])
+          ? state.groupRoundView[gid]
+          : (firstPending ? firstPending.roundNumber : rounds[rounds.length - 1]);
+        const idx = rounds.indexOf(cur);
+        if (idx > 0) {
+          state.groupRoundView[gid] = rounds[idx - 1];
+          render();
+        }
+      };
+    });
+
+    app.querySelectorAll('[data-g-next]').forEach((btn) => {
+      btn.onclick = () => {
+        const gid = btn.dataset.gNext;
+        const gMatches = selected.groupMatches.filter((m) => m.groupId === gid);
+        const rounds = [...new Set(gMatches.map((m) => m.roundNumber))].sort((a, b) => a - b);
+        const firstPending = gMatches.find((m) => !m.completed);
+        const cur = rounds.includes(state.groupRoundView[gid])
+          ? state.groupRoundView[gid]
+          : (firstPending ? firstPending.roundNumber : rounds[rounds.length - 1]);
+        const idx = rounds.indexOf(cur);
+        if (idx < rounds.length - 1) {
+          state.groupRoundView[gid] = rounds[idx + 1];
+          render();
+        }
+      };
+    });
+
     app.querySelectorAll('[data-edit-gm]').forEach((btn) => {
       btn.onclick = () => {
         const mid = btn.dataset.editGm;
@@ -1914,6 +1986,7 @@
           selected.metrics,
           m.scores,
           (scores) => {
+            delete state.groupRoundView[m.groupId];
             updateTournament(selected.id, (t) => ({
               ...t,
               groupMatches: t.groupMatches.map((x) => (x.id === mid ? { ...x, scores, completed: true } : x)),
