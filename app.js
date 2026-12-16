@@ -6,6 +6,11 @@
   const ROLE_SESSION_KEY = 'copa_de_jogos_role_v2';
   const DEFAULT_ADMIN_PASS = 'admin123';
 
+  const SUPABASE_URL = 'https://augtilvwfxjcmawlbmjj.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_Ab-zcny0GryhF0cAAX1iRg_LvTWCLwu';
+  const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+  let lastLocalSaveAt = 0;
+
   // Crisp inline SVG icons (no emojis)
   const SVG = {
     trophy: '<svg class="icon" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
@@ -58,6 +63,68 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state.tournaments));
     } catch (e) {
       console.error(e);
+    }
+    if (sb) {
+      lastLocalSaveAt = Date.now();
+      sb.from('gincana_state')
+        .upsert({
+          id: 'main',
+          data: state.tournaments,
+          updated_at: new Date().toISOString(),
+        })
+        .then(({ error }) => {
+          if (error) {
+            console.error('Supabase save error:', error);
+            showToast('Erro ao sincronizar na nuvem', true);
+          }
+        });
+    }
+  }
+
+  async function initCloudSync() {
+    if (!sb) return;
+    try {
+      const { data, error } = await sb
+        .from('gincana_state')
+        .select('data')
+        .eq('id', 'main')
+        .single();
+
+      if (!error && data && Array.isArray(data.data)) {
+        if (data.data.length > 0) {
+          state.tournaments = data.data;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.tournaments));
+          if (state.selectedId && !state.tournaments.some((t) => t.id === state.selectedId)) {
+            state.selectedId = null;
+          }
+          render();
+        } else if (state.tournaments.length > 0) {
+          // Migrate existing local tournaments to cloud on first connection
+          saveTournaments();
+        }
+      }
+
+      sb.channel('gincana-realtime')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'gincana_state', filter: 'id=eq.main' },
+          (payload) => {
+            // Skip echo right after our own write
+            if (Date.now() - lastLocalSaveAt < 1200) return;
+            const next = payload?.new?.data;
+            if (Array.isArray(next)) {
+              state.tournaments = next;
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(state.tournaments));
+              if (state.selectedId && !state.tournaments.some((t) => t.id === state.selectedId)) {
+                state.selectedId = null;
+              }
+              render();
+            }
+          }
+        )
+        .subscribe();
+    } catch (err) {
+      console.error('Supabase init error:', err);
     }
   }
 
@@ -1894,4 +1961,5 @@
   }
 
   render();
+  initCloudSync();
 })();
