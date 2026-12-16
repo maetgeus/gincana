@@ -1161,7 +1161,7 @@
             <form class="admin-form" id="admin-login-form">
               <div class="field">
                 <label for="admin-pass-input">Senha</label>
-                <input type="password" class="input" id="admin-pass-input" placeholder="admin123" autofocus />
+                <input type="password" class="input" id="admin-pass-input" placeholder="Digite a senha" autofocus />
                 ${state.loginError ? `<span class="inline-error">${esc(state.loginError)}</span>` : ''}
               </div>
               <div class="flex justify-between items-center">
