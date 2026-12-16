@@ -1,0 +1,1897 @@
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'copa_de_jogos_static_v2';
+  const ADMIN_PASS_KEY = 'copa_de_jogos_admin_pass_v2';
+  const ROLE_SESSION_KEY = 'copa_de_jogos_role_v2';
+  const DEFAULT_ADMIN_PASS = 'admin123';
+
+  // Crisp inline SVG icons (no emojis)
+  const SVG = {
+    trophy: '<svg class="icon" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
+    users: '<svg class="icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    shield: '<svg class="icon" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>',
+    eye: '<svg class="icon" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>',
+    plus: '<svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>',
+    trash: '<svg class="icon" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
+    download: '<svg class="icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>',
+    upload: '<svg class="icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>',
+    back: '<svg class="icon" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>',
+    shuffle: '<svg class="icon" viewBox="0 0 24 24"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg>',
+    rotate: '<svg class="icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>',
+    lock: '<svg class="icon" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+    check: '<svg class="icon" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>',
+    x: '<svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+    up: '<svg class="icon" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg>',
+    down: '<svg class="icon" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+    edit: '<svg class="icon" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>',
+    info: '<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
+    grip: '<svg class="icon" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg>',
+  };
+
+  let state = {
+    role: sessionStorage.getItem(ROLE_SESSION_KEY) || null,
+    showAdminPassInput: false,
+    loginError: '',
+    tournaments: loadTournaments(),
+    selectedId: null,
+    activeTab: 'overview',
+  };
+
+  function getAdminPass() {
+    return localStorage.getItem(ADMIN_PASS_KEY) || DEFAULT_ADMIN_PASS;
+  }
+
+  function loadTournaments() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveTournaments() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.tournaments));
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  function genId(prefix = 'id') {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function fmtNum(val) {
+    const n = Number(val) || 0;
+    return Number.isInteger(n) ? String(n) : n.toFixed(1);
+  }
+
+  function showToast(text, isErr = false) {
+    const root = document.getElementById('toast-root');
+    root.innerHTML = `<div class="toast ${isErr ? 'err' : ''}">${esc(text)}</div>`;
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => { root.innerHTML = ''; }, 3000);
+  }
+
+  // --- Adaptive Math Engine ---
+  function isPowerOfTwo(n) {
+    return n >= 4 && (n & (n - 1)) === 0;
+  }
+
+  function isPrime(n) {
+    if (n < 2) return false;
+    if (n === 2) return true;
+    if (n % 2 === 0) return false;
+    for (let i = 3; i * i <= n; i += 2) {
+      if (n % i === 0) return false;
+    }
+    return true;
+  }
+
+  function getPhaseName(count) {
+    switch (count) {
+      case 2: return 'Final';
+      case 4: return 'Semifinal';
+      case 8: return 'Quartas';
+      case 16: return 'Oitavas';
+      case 32: return '16-avos';
+      default: return `Fase de ${count}`;
+    }
+  }
+
+  function computeRules(n, matchMode, groupRoundsCount) {
+    const isValid = n >= 3;
+    const prime = isPrime(n);
+    const directKnockout = isPowerOfTwo(n);
+
+    if (!isValid) {
+      return {
+        n, isValid: false, isPrime: prime, directKnockout: false,
+        groupCount: 0, groupSizes: [], qualifiersCount: 0,
+        guaranteedPerGroup: 0, wildcardCount: 0,
+        startingPhaseName: '-', totalGroupMatches: 0,
+      };
+    }
+
+    if (directKnockout) {
+      return {
+        n, isValid: true, isPrime: false, directKnockout: true,
+        groupCount: 0, groupSizes: [], qualifiersCount: n,
+        guaranteedPerGroup: 0, wildcardCount: 0,
+        startingPhaseName: getPhaseName(n), totalGroupMatches: 0,
+      };
+    }
+
+    let groupSizes;
+    if (n <= 5) {
+      groupSizes = [n];
+    } else {
+      const g = Math.ceil(n / 4);
+      const base = Math.floor(n / g);
+      const rem = n % g;
+      groupSizes = [];
+      for (let i = 0; i < g; i++) groupSizes.push(i < rem ? base + 1 : base);
+    }
+
+    const groupCount = groupSizes.length;
+    let k = 2;
+    while (k * 2 < n) k *= 2;
+    if (k < groupCount) {
+      let p = 2;
+      while (p < groupCount) p *= 2;
+      k = Math.min(p, n);
+    }
+
+    const guaranteedPerGroup = Math.floor(k / groupCount);
+    const wildcardCount = k - guaranteedPerGroup * groupCount;
+    const totalGroupMatches = groupSizes.reduce((acc, sz) => {
+      if (matchMode === '1v1') return acc + (sz * (sz - 1)) / 2;
+      return acc + Math.max(1, groupRoundsCount || 1);
+    }, 0);
+
+    return {
+      n, isValid: true, isPrime: prime, directKnockout: false,
+      groupCount, groupSizes, qualifiersCount: k,
+      guaranteedPerGroup, wildcardCount,
+      startingPhaseName: getPhaseName(k), totalGroupMatches,
+    };
+  }
+
+  function shuffle(arr) {
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function calculateMatchTotal(scores, metrics) {
+    if (!scores) return 0;
+    const included = metrics.filter((m) => m.includeInTotal);
+    const active = included.length > 0 ? included : metrics;
+    return active.reduce((sum, m) => sum + (Number(scores[m.id]) || 0), 0);
+  }
+
+  function getTiebreakerLabel(tb, metrics, scoringSystem) {
+    if (tb === 'table_points') return scoringSystem === 'cumulative' ? 'Soma de pontos' : 'Pontos na tabela';
+    if (tb === 'head_to_head') return 'Confronto direto';
+    if (tb === 'average_or_diff') return 'Saldo e média';
+    if (tb === 'random_draw') return 'Sorteio';
+    if (tb.startsWith('metric:')) {
+      const mid = tb.slice(7);
+      const m = metrics.find((x) => x.id === mid);
+      return m ? m.name : 'Métrica';
+    }
+    return tb;
+  }
+
+  function generateRoundRobin(group) {
+    const list = [...group.participantIds];
+    if (list.length % 2 !== 0) list.push(null);
+    const rounds = list.length - 1;
+    const half = list.length / 2;
+    const matches = [];
+    for (let r = 0; r < rounds; r++) {
+      for (let i = 0; i < half; i++) {
+        const p1 = list[i];
+        const p2 = list[list.length - 1 - i];
+        if (p1 && p2) {
+          matches.push({
+            id: genId('gm'),
+            groupId: group.id,
+            roundNumber: r + 1,
+            participantIds: [p1, p2],
+            scores: {},
+            completed: false,
+          });
+        }
+      }
+      const last = list.pop();
+      list.splice(1, 0, last);
+    }
+    return matches;
+  }
+
+  function generateGroupRounds(group, count) {
+    const matches = [];
+    for (let r = 1; r <= Math.max(1, count || 1); r++) {
+      matches.push({
+        id: genId('gm'),
+        groupId: group.id,
+        roundNumber: r,
+        participantIds: [...group.participantIds],
+        scores: {},
+        completed: false,
+      });
+    }
+    return matches;
+  }
+
+  function buildBracketSeedOrder(k) {
+    let order = [0, 1];
+    while (order.length < k) {
+      const nextSize = order.length * 2;
+      const next = [];
+      for (const s of order) {
+        next.push(s);
+        next.push(nextSize - 1 - s);
+      }
+      order = next;
+    }
+    return order;
+  }
+
+  function performDraw(t) {
+    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount);
+    if (!rules.isValid) return t;
+
+    const shuffled = shuffle(t.participants).map((p) => ({
+      ...p,
+      drawSeed: Math.random(),
+    }));
+
+    if (rules.directKnockout) {
+      const k = shuffled.length;
+      const totalRounds = Math.log2(k);
+      const km = [];
+      for (let i = 0; i < k; i += 2) {
+        km.push({
+          id: genId('km'),
+          roundIndex: 0,
+          matchIndex: i / 2,
+          participantAId: shuffled[i].id,
+          participantBId: shuffled[i + 1].id,
+          scores: {},
+          winnerId: null,
+          completed: false,
+        });
+      }
+      for (let r = 1; r < totalRounds; r++) {
+        const mCount = k / Math.pow(2, r + 1);
+        for (let m = 0; m < mCount; m++) {
+          km.push({
+            id: genId('km'),
+            roundIndex: r,
+            matchIndex: m,
+            participantAId: null,
+            participantBId: null,
+            scores: {},
+            winnerId: null,
+            completed: false,
+          });
+        }
+      }
+      return {
+        ...t,
+        participants: shuffled,
+        groups: [],
+        groupMatches: [],
+        knockoutMatches: km,
+        drawDone: true,
+        championId: null,
+      };
+    }
+
+    const groups = [];
+    let cursor = 0;
+    rules.groupSizes.forEach((sz, idx) => {
+      const letter = String.fromCharCode(65 + idx);
+      const slice = shuffled.slice(cursor, cursor + sz);
+      cursor += sz;
+      groups.push({
+        id: `group_${letter.toLowerCase()}`,
+        name: rules.groupSizes.length === 1 ? 'Grupo Único' : `Grupo ${letter}`,
+        participantIds: slice.map((p) => p.id),
+      });
+    });
+
+    const groupMatches = [];
+    groups.forEach((g) => {
+      if (t.matchMode === '1v1') groupMatches.push(...generateRoundRobin(g));
+      else groupMatches.push(...generateGroupRounds(g, t.groupRoundsCount));
+    });
+
+    return {
+      ...t,
+      participants: shuffled,
+      groups,
+      groupMatches,
+      knockoutMatches: [],
+      drawDone: true,
+      championId: null,
+    };
+  }
+
+  function compareHeadToHead(aId, bId, matches, metrics) {
+    let sA = 0, sB = 0;
+    for (const m of matches) {
+      if (!m.completed) continue;
+      if (m.participantIds.includes(aId) && m.participantIds.includes(bId)) {
+        const tA = calculateMatchTotal(m.scores[aId], metrics);
+        const tB = calculateMatchTotal(m.scores[bId], metrics);
+        if (tA > tB) sA++;
+        else if (tB > tA) sB++;
+      }
+    }
+    return sB - sA;
+  }
+
+  function compareStandings(a, b, t, crossGroup) {
+    if (crossGroup) {
+      const d = b.avgTablePoints - a.avgTablePoints;
+      if (Math.abs(d) > 1e-9) return d;
+    }
+    for (const c of t.tiebreakers) {
+      if (c === 'table_points') {
+        const d = crossGroup ? b.avgTablePoints - a.avgTablePoints : b.tablePoints - a.tablePoints;
+        if (Math.abs(d) > 1e-9) return d;
+      } else if (c.startsWith('metric:')) {
+        const mid = c.slice(7);
+        const vA = crossGroup ? a.metricAverages[mid] || 0 : a.metricTotals[mid] || 0;
+        const vB = crossGroup ? b.metricAverages[mid] || 0 : b.metricTotals[mid] || 0;
+        const d = vB - vA;
+        if (Math.abs(d) > 1e-9) return d;
+      } else if (c === 'head_to_head' && !crossGroup && a.groupId === b.groupId) {
+        const h = compareHeadToHead(a.participantId, b.participantId, t.groupMatches, t.metrics);
+        if (h !== 0) return h;
+      } else if (c === 'average_or_diff') {
+        const d = crossGroup
+          ? b.avgMatchScore - a.avgMatchScore
+          : b.scoreDiff - a.scoreDiff || b.avgMatchScore - a.avgMatchScore;
+        if (Math.abs(d) > 1e-9) return d;
+      } else if (c === 'random_draw') {
+        const d = b.drawSeed - a.drawSeed;
+        if (Math.abs(d) > 1e-9) return d;
+      }
+    }
+    return b.drawSeed - a.drawSeed || a.participantName.localeCompare(b.participantName);
+  }
+
+  function computeGroupStandings(t) {
+    const pMap = new Map(t.participants.map((p) => [p.id, p]));
+    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount);
+    const byGroup = {};
+    const allRows = [];
+
+    for (const g of t.groups) {
+      const rMap = new Map();
+      for (const pid of g.participantIds) {
+        const p = pMap.get(pid);
+        if (!p) continue;
+        const metricTotals = {};
+        const metricAverages = {};
+        t.metrics.forEach((m) => { metricTotals[m.id] = 0; metricAverages[m.id] = 0; });
+        rMap.set(pid, {
+          participantId: pid,
+          participantName: p.name,
+          groupId: g.id,
+          groupName: g.name,
+          played: 0, wins: 0, draws: 0, losses: 0,
+          tablePoints: 0, avgTablePoints: 0,
+          totalMatchScore: 0, avgMatchScore: 0, scoreDiff: 0,
+          metricTotals, metricAverages,
+          rankInGroup: 1, qualified: false, qualificationType: null,
+          drawSeed: p.drawSeed,
+        });
+      }
+
+      const matches = t.groupMatches.filter((m) => m.groupId === g.id && m.completed);
+      for (const m of matches) {
+        if (t.matchMode === '1v1' && m.participantIds.length === 2) {
+          const [pA, pB] = m.participantIds;
+          const rA = rMap.get(pA), rB = rMap.get(pB);
+          if (!rA || !rB) continue;
+          const sA = calculateMatchTotal(m.scores[pA], t.metrics);
+          const sB = calculateMatchTotal(m.scores[pB], t.metrics);
+          rA.played++; rB.played++;
+          rA.totalMatchScore += sA; rB.totalMatchScore += sB;
+          rA.scoreDiff += sA - sB; rB.scoreDiff += sB - sA;
+          t.metrics.forEach((met) => {
+            rA.metricTotals[met.id] += Number(m.scores[pA]?.[met.id]) || 0;
+            rB.metricTotals[met.id] += Number(m.scores[pB]?.[met.id]) || 0;
+          });
+          if (sA > sB) {
+            rA.wins++; rB.losses++;
+            if (t.scoring.system === 'result') { rA.tablePoints += t.scoring.winPoints; rB.tablePoints += t.scoring.lossPoints; }
+          } else if (sB > sA) {
+            rB.wins++; rA.losses++;
+            if (t.scoring.system === 'result') { rB.tablePoints += t.scoring.winPoints; rA.tablePoints += t.scoring.lossPoints; }
+          } else {
+            rA.draws++; rB.draws++;
+            if (t.scoring.system === 'result') {
+              const dp = t.scoring.allowDraw ? t.scoring.drawPoints : 0;
+              rA.tablePoints += dp; rB.tablePoints += dp;
+            }
+          }
+          if (t.scoring.system === 'cumulative') {
+            rA.tablePoints += sA; rB.tablePoints += sB;
+          }
+        } else {
+          const totals = m.participantIds.map((pid) => ({
+            pid,
+            total: calculateMatchTotal(m.scores[pid], t.metrics),
+          }));
+          const maxS = Math.max(...totals.map((x) => x.total));
+          const topCnt = totals.filter((x) => x.total === maxS).length;
+          const avgR = totals.reduce((s, x) => s + x.total, 0) / Math.max(1, totals.length);
+          for (const { pid, total } of totals) {
+            const row = rMap.get(pid);
+            if (!row) continue;
+            row.played++;
+            row.totalMatchScore += total;
+            row.scoreDiff += total - avgR;
+            t.metrics.forEach((met) => {
+              row.metricTotals[met.id] += Number(m.scores[pid]?.[met.id]) || 0;
+            });
+            if (total === maxS && topCnt === 1) {
+              row.wins++;
+              if (t.scoring.system === 'result') row.tablePoints += t.scoring.winPoints;
+            } else if (total === maxS && topCnt > 1) {
+              row.draws++;
+              if (t.scoring.system === 'result') row.tablePoints += t.scoring.allowDraw ? t.scoring.drawPoints : t.scoring.winPoints;
+            } else {
+              row.losses++;
+              if (t.scoring.system === 'result') row.tablePoints += t.scoring.lossPoints;
+            }
+            if (t.scoring.system === 'cumulative') row.tablePoints += total;
+          }
+        }
+      }
+
+      const rows = Array.from(rMap.values()).map((r) => {
+        const mAvgs = {};
+        t.metrics.forEach((m) => { mAvgs[m.id] = r.played > 0 ? r.metricTotals[m.id] / r.played : 0; });
+        return {
+          ...r,
+          avgTablePoints: r.played > 0 ? r.tablePoints / r.played : 0,
+          avgMatchScore: r.played > 0 ? r.totalMatchScore / r.played : 0,
+          metricAverages: mAvgs,
+        };
+      });
+
+      rows.sort((a, b) => compareStandings(a, b, t, false));
+      rows.forEach((r, idx) => { r.rankInGroup = idx + 1; });
+      byGroup[g.id] = rows;
+      allRows.push(...rows);
+    }
+
+    const direct = [];
+    const wcPool = [];
+    if (rules.isValid && !rules.directKnockout) {
+      for (const g of t.groups) {
+        (byGroup[g.id] || []).forEach((row, idx) => {
+          if (idx < rules.guaranteedPerGroup) {
+            row.qualified = true;
+            row.qualificationType = 'direct';
+            direct.push(row);
+          } else if (idx === rules.guaranteedPerGroup) {
+            wcPool.push(row);
+          }
+        });
+      }
+      wcPool.sort((a, b) => compareStandings(a, b, t, true));
+      const selectedWc = wcPool.slice(0, rules.wildcardCount);
+      selectedWc.forEach((w) => { w.qualified = true; w.qualificationType = 'wildcard'; });
+
+      const qualifiedOrdered = [...direct, ...selectedWc].sort((a, b) => {
+        if (a.rankInGroup !== b.rankInGroup) return a.rankInGroup - b.rankInGroup;
+        return compareStandings(a, b, t, true);
+      });
+      return { byGroup, allRows, qualifiedOrdered };
+    }
+
+    return { byGroup, allRows, qualifiedOrdered: [] };
+  }
+
+  function generateKnockoutFromGroups(t) {
+    const { qualifiedOrdered } = computeGroupStandings(t);
+    const k = qualifiedOrdered.length;
+    if (k < 2) return [];
+
+    const seedOrder = buildBracketSeedOrder(k);
+    const pairs = [];
+    for (let i = 0; i < seedOrder.length; i += 2) {
+      pairs.push([qualifiedOrdered[seedOrder[i]], qualifiedOrdered[seedOrder[i + 1]]]);
+    }
+
+    if (t.groups.length > 1) {
+      for (let i = 0; i < pairs.length; i++) {
+        if (pairs[i][0].groupId === pairs[i][1].groupId) {
+          for (let j = 0; j < pairs.length; j++) {
+            if (i === j) continue;
+            if (pairs[i][0].groupId !== pairs[j][1].groupId && pairs[j][0].groupId !== pairs[i][1].groupId) {
+              const tmp = pairs[i][1];
+              pairs[i][1] = pairs[j][1];
+              pairs[j][1] = tmp;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    const totalRounds = Math.log2(k);
+    const matches = [];
+    pairs.forEach(([a, b], idx) => {
+      matches.push({
+        id: genId('km'),
+        roundIndex: 0,
+        matchIndex: idx,
+        participantAId: a.participantId,
+        participantBId: b.participantId,
+        scores: {},
+        winnerId: null,
+        completed: false,
+      });
+    });
+
+    for (let r = 1; r < totalRounds; r++) {
+      const mCount = k / Math.pow(2, r + 1);
+      for (let m = 0; m < mCount; m++) {
+        matches.push({
+          id: genId('km'),
+          roundIndex: r,
+          matchIndex: m,
+          participantAId: null,
+          participantBId: null,
+          scores: {},
+          winnerId: null,
+          completed: false,
+        });
+      }
+    }
+    return matches;
+  }
+
+  function resolveKnockoutWinner(match, t) {
+    const pA = match.participantAId;
+    const pB = match.participantBId;
+    const totA = calculateMatchTotal(match.scores[pA], t.metrics);
+    const totB = calculateMatchTotal(match.scores[pB], t.metrics);
+
+    if (totA > totB) return { winnerId: pA, decidedBy: '' };
+    if (totB > totA) return { winnerId: pB, decidedBy: '' };
+
+    for (const c of t.tiebreakers) {
+      if (c.startsWith('metric:')) {
+        const mid = c.slice(7);
+        const vA = Number(match.scores[pA]?.[mid]) || 0;
+        const vB = Number(match.scores[pB]?.[mid]) || 0;
+        if (vA !== vB) {
+          const m = t.metrics.find((x) => x.id === mid);
+          return { winnerId: vA > vB ? pA : pB, decidedBy: m ? m.name : 'Métrica' };
+        }
+      }
+    }
+
+    const partA = t.participants.find((p) => p.id === pA);
+    const partB = t.participants.find((p) => p.id === pB);
+    return {
+      winnerId: (partA?.drawSeed ?? 0) >= (partB?.drawSeed ?? 0) ? pA : pB,
+      decidedBy: 'Sorteio',
+    };
+  }
+
+  function resetDownstream(matches, match) {
+    match.completed = false;
+    match.scores = {};
+    match.winnerId = null;
+    match.decidedBy = null;
+    const next = matches.find(
+      (m) => m.roundIndex === match.roundIndex + 1 && m.matchIndex === Math.floor(match.matchIndex / 2)
+    );
+    if (next) {
+      if (match.matchIndex % 2 === 0) next.participantAId = null;
+      else next.participantBId = null;
+      resetDownstream(matches, next);
+    }
+  }
+
+  function saveKnockoutScore(t, matchId, scores) {
+    const matches = t.knockoutMatches.map((m) => ({ ...m }));
+    const target = matches.find((m) => m.id === matchId);
+    if (!target || !target.participantAId || !target.participantBId) return t;
+
+    target.scores = scores;
+    target.completed = true;
+    const { winnerId, decidedBy } = resolveKnockoutWinner(target, t);
+    target.winnerId = winnerId;
+    target.decidedBy = decidedBy;
+
+    const maxRound = Math.max(...matches.map((m) => m.roundIndex));
+    if (target.roundIndex === maxRound) {
+      return { ...t, knockoutMatches: matches, championId: winnerId };
+    }
+
+    const next = matches.find(
+      (m) => m.roundIndex === target.roundIndex + 1 && m.matchIndex === Math.floor(target.matchIndex / 2)
+    );
+    if (next) {
+      const isA = target.matchIndex % 2 === 0;
+      const prev = isA ? next.participantAId : next.participantBId;
+      if (isA) next.participantAId = winnerId;
+      else next.participantBId = winnerId;
+      if (prev && prev !== winnerId && next.completed) {
+        resetDownstream(matches, next);
+      }
+    }
+
+    const finalM = matches.find((m) => m.roundIndex === maxRound);
+    return {
+      ...t,
+      knockoutMatches: matches,
+      championId: finalM?.completed ? finalM.winnerId : null,
+    };
+  }
+
+  function isAdmin() { return state.role === 'admin'; }
+  function getSelected() { return state.tournaments.find((t) => t.id === state.selectedId) || null; }
+
+  function updateTournament(id, fn) {
+    state.tournaments = state.tournaments.map((t) => (t.id === id ? fn(t) : t));
+    saveTournaments();
+    render();
+  }
+
+  function getStatusInfo(t) {
+    if (t.championId) return { label: 'Finalizada', cls: 'pill-amber' };
+    if (t.stage === 'knockout') return { label: 'Mata-Mata', cls: 'pill-accent' };
+    if (t.stage === 'groups') return { label: 'Grupos', cls: 'pill-accent' };
+    if (t.stage === 'draw') return { label: 'Sorteio', cls: 'pill-amber' };
+    return { label: 'Inscrições', cls: '' };
+  }
+
+  // --- Backup ---
+  function exportBackup() {
+    const payload = { version: 2, exportedAt: new Date().toISOString(), tournaments: state.tournaments };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `gincana-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('Backup exportado');
+  }
+
+  document.getElementById('import-file-input').addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || ''));
+        const list = Array.isArray(parsed) ? parsed : parsed?.tournaments;
+        if (!Array.isArray(list)) throw new Error('Arquivo inválido');
+        state.tournaments = list;
+        state.selectedId = null;
+        saveTournaments();
+        render();
+        showToast(`${list.length} gincana(s) importada(s)`);
+      } catch (err) {
+        showToast(err.message || 'Erro ao importar', true);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+
+  // --- Modals ---
+  function closeModal() {
+    document.getElementById('modal-root').innerHTML = '';
+  }
+
+  function openCreateModal() {
+    let draft = {
+      name: '',
+      nameErr: '',
+      matchMode: '1v1',
+      metrics: [{ id: 'metric_default', name: 'Pontos', includeInTotal: true }],
+      scoringSystem: 'result',
+      winPoints: 3,
+      drawPoints: 1,
+      lossPoints: 0,
+      tiebreakers: ['table_points', 'head_to_head', 'average_or_diff', 'random_draw'],
+      tiebreakersOpen: false,
+      showModeInfo: false,
+    };
+    let draggedIdx = null;
+
+    function renderModal() {
+      const root = document.getElementById('modal-root');
+      root.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal">
+            <div class="modal-header">
+              <h3>Nova Gincana</h3>
+              <button class="icon-btn" id="cm-close" aria-label="Fechar">${SVG.x}</button>
+            </div>
+            <div class="modal-body">
+              <div class="field">
+                <label for="cm-name">Nome do jogo</label>
+                <input class="input" id="cm-name" value="${esc(draft.name)}" placeholder="WhenTaken, Sinuca, FIFA..." autofocus />
+                ${draft.nameErr ? `<span class="inline-error">${esc(draft.nameErr)}</span>` : ''}
+              </div>
+
+              <div class="field">
+                <div class="label-row">
+                  <label>Formato da partida</label>
+                  <button type="button" class="info-btn" id="cm-mode-info" aria-label="Explicação do formato">${SVG.info}</button>
+                </div>
+                <div class="segmented">
+                  <button type="button" class="seg-btn ${draft.matchMode === '1v1' ? 'active' : ''}" id="cm-m-1v1">1x1</button>
+                  <button type="button" class="seg-btn ${draft.matchMode === 'group_round' ? 'active' : ''}" id="cm-m-grp">Todos na rodada</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label>Classificação</label>
+                <div class="segmented">
+                  <button type="button" class="seg-btn ${draft.scoringSystem === 'result' ? 'active' : ''}" id="cm-s-res">Vitória / Empate / Derrota</button>
+                  <button type="button" class="seg-btn ${draft.scoringSystem === 'cumulative' ? 'active' : ''}" id="cm-s-cum">Soma de pontos</button>
+                </div>
+                ${draft.scoringSystem === 'result' ? `
+                  <div class="grid-3 mt-3">
+                    <div class="field">
+                      <label for="cm-win">Vitória</label>
+                      <input type="number" step="0.5" class="input mono" id="cm-win" value="${draft.winPoints}" />
+                    </div>
+                    <div class="field">
+                      <label for="cm-draw">Empate</label>
+                      <input type="number" step="0.5" class="input mono" id="cm-draw" value="${draft.drawPoints}" />
+                    </div>
+                    <div class="field">
+                      <label for="cm-loss">Derrota</label>
+                      <input type="number" step="0.5" class="input mono" id="cm-loss" value="${draft.lossPoints}" />
+                    </div>
+                  </div>
+                ` : ''}
+              </div>
+
+              <div class="field">
+                <label>Métricas da partida</label>
+                <div class="flex gap-2">
+                  <input class="input" id="cm-new-metric" placeholder="Nova métrica" />
+                  <button type="button" class="btn btn-secondary" id="cm-add-metric">${SVG.plus} Adicionar</button>
+                </div>
+                <div class="row-list mt-3">
+                  ${draft.metrics.map((m) => `
+                    <div class="row-item">
+                      <span>${esc(m.name)}</span>
+                      <div class="flex items-center gap-2">
+                        <button type="button" class="pill ${m.includeInTotal ? 'pill-accent' : ''}" data-tog-m="${m.id}">
+                          ${m.includeInTotal ? 'Soma no total' : 'Desempate'}
+                        </button>
+                        <button type="button" class="icon-btn danger" data-del-m="${m.id}" aria-label="Remover">${SVG.x}</button>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+
+              <details class="collapsible" id="cm-tb-details" ${draft.tiebreakersOpen ? 'open' : ''}>
+                <summary>
+                  <span>Ordem de desempate</span>
+                  ${SVG.down}
+                </summary>
+                <div class="row-list mt-3" id="cm-tb-list">
+                  ${draft.tiebreakers.map((tb, idx) => {
+                    const isFixed = tb === 'random_draw';
+                    return `
+                      <div
+                        class="row-item ${isFixed ? '' : 'drag-item'}"
+                        ${isFixed ? '' : 'draggable="true"'}
+                        data-tb-idx="${idx}"
+                      >
+                        <span class="flex items-center gap-2">
+                          ${isFixed ? `<span class="drag-handle" style="opacity:0.25">${SVG.lock}</span>` : `<span class="drag-handle">${SVG.grip}</span>`}
+                          <span class="mono text-dim">${idx + 1}.</span>
+                          <span>${esc(getTiebreakerLabel(tb, draft.metrics, draft.scoringSystem))}</span>
+                        </span>
+                        ${!isFixed ? `
+                          <div class="flex gap-2">
+                            <button type="button" class="icon-btn" data-tb-up="${idx}" ${idx === 0 ? 'disabled' : ''} aria-label="Subir">${SVG.up}</button>
+                            <button type="button" class="icon-btn" data-tb-down="${idx}" ${idx >= draft.tiebreakers.length - 2 ? 'disabled' : ''} aria-label="Descer">${SVG.down}</button>
+                          </div>
+                        ` : ''}
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </details>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-ghost" id="cm-cancel">Cancelar</button>
+              <button type="button" class="btn btn-primary" id="cm-submit">Criar gincana</button>
+            </div>
+          </div>
+        </div>
+        ${draft.showModeInfo ? `
+          <div class="info-popover-backdrop" id="cm-info-backdrop">
+            <div class="info-popover">
+              <div class="flex justify-between items-center">
+                <span class="font-semibold">Formato da partida</span>
+                <button type="button" class="icon-btn" id="cm-info-close" aria-label="Fechar">${SVG.x}</button>
+              </div>
+              <div>
+                <div class="info-item-title">1x1</div>
+                <div class="info-item-desc">Dois jogadores se enfrentam por partida. Na fase de grupos, todos jogam contra todos em duelos individuais.</div>
+              </div>
+              <div>
+                <div class="info-item-title">Todos na rodada</div>
+                <div class="info-item-desc">Todos os integrantes do grupo jogam a mesma rodada juntos e cada um registra sua pontuação.</div>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      `;
+
+      document.getElementById('cm-close').onclick = closeModal;
+      document.getElementById('cm-cancel').onclick = closeModal;
+      document.getElementById('cm-name').oninput = (e) => { draft.name = e.target.value; draft.nameErr = ''; };
+      document.getElementById('cm-mode-info').onclick = () => { draft.showModeInfo = true; renderModal(); };
+      const infoClose = document.getElementById('cm-info-close');
+      if (infoClose) infoClose.onclick = () => { draft.showModeInfo = false; renderModal(); };
+      const infoBackdrop = document.getElementById('cm-info-backdrop');
+      if (infoBackdrop) {
+        infoBackdrop.onclick = (e) => {
+          if (e.target === infoBackdrop) { draft.showModeInfo = false; renderModal(); }
+        };
+      }
+
+      document.getElementById('cm-m-1v1').onclick = () => { draft.matchMode = '1v1'; renderModal(); };
+      document.getElementById('cm-m-grp').onclick = () => { draft.matchMode = 'group_round'; renderModal(); };
+
+      document.getElementById('cm-s-res').onclick = () => { draft.scoringSystem = 'result'; renderModal(); };
+      document.getElementById('cm-s-cum').onclick = () => { draft.scoringSystem = 'cumulative'; renderModal(); };
+
+      const wIn = document.getElementById('cm-win');
+      if (wIn) wIn.oninput = (e) => { draft.winPoints = Number(e.target.value) || 0; };
+      const dIn = document.getElementById('cm-draw');
+      if (dIn) dIn.oninput = (e) => { draft.drawPoints = Number(e.target.value) || 0; };
+      const lIn = document.getElementById('cm-loss');
+      if (lIn) lIn.oninput = (e) => { draft.lossPoints = Number(e.target.value) || 0; };
+
+      const tbDetails = document.getElementById('cm-tb-details');
+      tbDetails.ontoggle = () => { draft.tiebreakersOpen = tbDetails.open; };
+
+      // Drag and drop for tiebreakers
+      root.querySelectorAll('.drag-item[data-tb-idx]').forEach((el) => {
+        el.addEventListener('dragstart', (e) => {
+          draggedIdx = Number(el.dataset.tbIdx);
+          el.classList.add('dragging');
+          e.dataTransfer.effectAllowed = 'move';
+        });
+        el.addEventListener('dragend', () => {
+          el.classList.remove('dragging');
+          root.querySelectorAll('.drag-over').forEach((x) => x.classList.remove('drag-over'));
+          draggedIdx = null;
+        });
+        el.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          const targetIdx = Number(el.dataset.tbIdx);
+          if (draggedIdx !== null && draggedIdx !== targetIdx) {
+            el.classList.add('drag-over');
+          }
+        });
+        el.addEventListener('dragleave', () => {
+          el.classList.remove('drag-over');
+        });
+        el.addEventListener('drop', (e) => {
+          e.preventDefault();
+          const targetIdx = Number(el.dataset.tbIdx);
+          if (draggedIdx === null || draggedIdx === targetIdx) return;
+          const [moved] = draft.tiebreakers.splice(draggedIdx, 1);
+          draft.tiebreakers.splice(targetIdx, 0, moved);
+          draggedIdx = null;
+          draft.tiebreakersOpen = true;
+          renderModal();
+        });
+      });
+
+      const addMetric = () => {
+        const inp = document.getElementById('cm-new-metric');
+        const val = inp.value.trim();
+        if (!val) return;
+        const m = { id: genId('m'), name: val, includeInTotal: true };
+        if (draft.metrics.length === 1 && draft.metrics[0].id === 'metric_default') draft.metrics = [m];
+        else draft.metrics.push(m);
+        const withoutDraw = draft.tiebreakers.filter((x) => x !== 'random_draw');
+        draft.tiebreakers = [...withoutDraw, `metric:${m.id}`, 'random_draw'];
+        renderModal();
+      };
+
+      document.getElementById('cm-add-metric').onclick = addMetric;
+      document.getElementById('cm-new-metric').onkeydown = (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); addMetric(); }
+      };
+
+      root.querySelectorAll('[data-tog-m]').forEach((btn) => {
+        btn.onclick = () => {
+          const id = btn.dataset.togM;
+          draft.metrics = draft.metrics.map((m) => (m.id === id ? { ...m, includeInTotal: !m.includeInTotal } : m));
+          renderModal();
+        };
+      });
+
+      root.querySelectorAll('[data-del-m]').forEach((btn) => {
+        btn.onclick = () => {
+          const id = btn.dataset.delM;
+          draft.metrics = draft.metrics.filter((m) => m.id !== id);
+          if (!draft.metrics.length) draft.metrics = [{ id: 'metric_default', name: 'Pontos', includeInTotal: true }];
+          draft.tiebreakers = draft.tiebreakers.filter((x) => x !== `metric:${id}`);
+          renderModal();
+        };
+      });
+
+      root.querySelectorAll('[data-tb-up]').forEach((btn) => {
+        btn.onclick = () => {
+          const i = Number(btn.dataset.tbUp);
+          if (i > 0) {
+            [draft.tiebreakers[i - 1], draft.tiebreakers[i]] = [draft.tiebreakers[i], draft.tiebreakers[i - 1]];
+            draft.tiebreakersOpen = true;
+            renderModal();
+          }
+        };
+      });
+
+      root.querySelectorAll('[data-tb-down]').forEach((btn) => {
+        btn.onclick = () => {
+          const i = Number(btn.dataset.tbDown);
+          if (i < draft.tiebreakers.length - 2) {
+            [draft.tiebreakers[i + 1], draft.tiebreakers[i]] = [draft.tiebreakers[i], draft.tiebreakers[i + 1]];
+            draft.tiebreakersOpen = true;
+            renderModal();
+          }
+        };
+      });
+
+      document.getElementById('cm-submit').onclick = () => {
+        if (!draft.name.trim()) {
+          draft.nameErr = 'Informe o nome do jogo.';
+          renderModal();
+          return;
+        }
+        const metrics = draft.metrics.length ? draft.metrics : [{ id: 'metric_default', name: 'Pontos', includeInTotal: true }];
+        if (!metrics.some((m) => m.includeInTotal)) metrics[0].includeInTotal = true;
+
+        const newT = {
+          id: genId('cup'),
+          name: draft.name.trim(),
+          createdAt: new Date().toISOString(),
+          stage: 'registration',
+          drawDone: false,
+          matchMode: draft.matchMode,
+          groupRoundsCount: 3,
+          metrics,
+          scoring: {
+            system: draft.scoringSystem,
+            winPoints: draft.winPoints,
+            drawPoints: draft.drawPoints,
+            lossPoints: draft.lossPoints,
+            allowDraw: draft.drawPoints !== 0,
+          },
+          tiebreakers: draft.tiebreakers,
+          participants: [],
+          groups: [],
+          groupMatches: [],
+          knockoutMatches: [],
+          championId: null,
+        };
+
+        state.tournaments = [newT, ...state.tournaments];
+        state.selectedId = newT.id;
+        state.activeTab = 'overview';
+        saveTournaments();
+        closeModal();
+        render();
+      };
+    }
+
+    renderModal();
+  }
+
+  function openScoreModal(title, subtitle, participants, metrics, initialScores, onSave) {
+    const root = document.getElementById('modal-root');
+    const localScores = {};
+    participants.forEach((p) => {
+      localScores[p.id] = {};
+      metrics.forEach((m) => {
+        const v = initialScores?.[p.id]?.[m.id];
+        localScores[p.id][m.id] = v !== undefined ? String(v) : '';
+      });
+    });
+
+    function getNumeric() {
+      const out = {};
+      participants.forEach((p) => {
+        out[p.id] = {};
+        metrics.forEach((m) => { out[p.id][m.id] = Number(localScores[p.id][m.id]) || 0; });
+      });
+      return out;
+    }
+
+    root.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="modal">
+          <div class="modal-header">
+            <div>
+              <h3>${esc(title)}</h3>
+              ${subtitle ? `<div class="text-xs text-muted">${esc(subtitle)}</div>` : ''}
+            </div>
+            <button class="icon-btn" id="sm-close" aria-label="Fechar">${SVG.x}</button>
+          </div>
+          <form id="sm-form">
+            <div class="modal-body">
+              ${participants.map((p) => `
+                <div class="panel" style="padding:14px;">
+                  <div class="flex justify-between items-center mb-3">
+                    <span class="font-semibold">${esc(p.name)}</span>
+                    <span class="pill pill-accent mono" id="sm-tot-${p.id}">${fmtNum(calculateMatchTotal(getNumeric()[p.id], metrics))}</span>
+                  </div>
+                  <div class="${metrics.length > 1 ? 'grid-2' : ''}">
+                    ${metrics.map((m) => `
+                      <div class="field">
+                        <label>${esc(m.name)}</label>
+                        <input type="number" step="any" required class="input mono" data-pid="${p.id}" data-mid="${m.id}" value="${esc(localScores[p.id][m.id])}" placeholder="0" />
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-ghost" id="sm-cancel">Cancelar</button>
+              <button type="submit" class="btn btn-primary">Salvar</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('sm-close').onclick = closeModal;
+    document.getElementById('sm-cancel').onclick = closeModal;
+    root.querySelectorAll('input[data-pid]').forEach((inp) => {
+      inp.oninput = () => {
+        localScores[inp.dataset.pid][inp.dataset.mid] = inp.value;
+        const num = getNumeric();
+        const badge = document.getElementById(`sm-tot-${inp.dataset.pid}`);
+        if (badge) badge.textContent = fmtNum(calculateMatchTotal(num[inp.dataset.pid], metrics));
+      };
+    });
+
+    document.getElementById('sm-form').onsubmit = (e) => {
+      e.preventDefault();
+      onSave(getNumeric());
+      closeModal();
+    };
+  }
+
+  function openConfirmModal(title, message, confirmLabel, onConfirm) {
+    const root = document.getElementById('modal-root');
+    root.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="modal" style="max-width:400px;">
+          <div class="modal-header">
+            <h3>${esc(title)}</h3>
+            <button class="icon-btn" id="cf-close" aria-label="Fechar">${SVG.x}</button>
+          </div>
+          <div class="modal-body">
+            <p class="text-sm text-muted">${message}</p>
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-ghost" id="cf-cancel">Cancelar</button>
+            <button class="btn btn-danger" id="cf-ok">${esc(confirmLabel)}</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById('cf-close').onclick = closeModal;
+    document.getElementById('cf-cancel').onclick = closeModal;
+    document.getElementById('cf-ok').onclick = () => { closeModal(); onConfirm(); };
+  }
+
+  // --- Views ---
+  function renderAuthScreen() {
+    const app = document.getElementById('app');
+    app.innerHTML = `
+      <div class="auth-screen">
+        <div class="auth-wrap">
+          <div class="auth-head">
+            <div class="brand-mark">${SVG.trophy}</div>
+            <h1>Gincana de Jogos</h1>
+            <p>Selecione seu perfil de acesso</p>
+          </div>
+
+          <div class="role-stack">
+            <button class="role-btn" id="btn-role-part">
+              <div class="role-icon-box">${SVG.eye}</div>
+              <div>
+                <div class="role-title">Participante</div>
+                <div class="role-sub">Acompanhar grupos, tabelas e chaves</div>
+              </div>
+            </button>
+
+            <button class="role-btn" id="btn-role-adm">
+              <div class="role-icon-box">${SVG.shield}</div>
+              <div>
+                <div class="role-title">Administrador</div>
+                <div class="role-sub">Gerenciar gincanas, sorteios e placares</div>
+              </div>
+            </button>
+          </div>
+
+          ${state.showAdminPassInput ? `
+            <form class="admin-form" id="admin-login-form">
+              <div class="field">
+                <label for="admin-pass-input">Senha</label>
+                <input type="password" class="input" id="admin-pass-input" placeholder="admin123" autofocus />
+                ${state.loginError ? `<span class="inline-error">${esc(state.loginError)}</span>` : ''}
+              </div>
+              <div class="flex justify-between items-center">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-cancel-adm">Voltar</button>
+                <button type="submit" class="btn btn-primary">Entrar</button>
+              </div>
+            </form>
+          ` : ''}
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btn-role-part').onclick = () => {
+      state.role = 'participant';
+      sessionStorage.setItem(ROLE_SESSION_KEY, 'participant');
+      render();
+    };
+
+    document.getElementById('btn-role-adm').onclick = () => {
+      state.showAdminPassInput = true;
+      state.loginError = '';
+      render();
+    };
+
+    const form = document.getElementById('admin-login-form');
+    if (form) {
+      document.getElementById('btn-cancel-adm').onclick = () => {
+        state.showAdminPassInput = false;
+        state.loginError = '';
+        render();
+      };
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const val = document.getElementById('admin-pass-input').value;
+        if (val === getAdminPass()) {
+          state.role = 'admin';
+          state.showAdminPassInput = false;
+          state.loginError = '';
+          sessionStorage.setItem(ROLE_SESSION_KEY, 'admin');
+          render();
+        } else {
+          state.loginError = 'Senha incorreta.';
+          render();
+        }
+      };
+    }
+  }
+
+  function renderHeader() {
+    const admin = isAdmin();
+    return `
+      <header class="topbar">
+        <div class="topbar-inner">
+          <button class="brand-btn" id="nav-home">
+            <span class="brand-dot">${SVG.trophy}</span>
+            <span>Gincana de Jogos</span>
+          </button>
+
+          <div class="topbar-right">
+            <span class="pill ${admin ? 'pill-accent' : ''}">${admin ? 'Administrador' : 'Participante'}</span>
+            ${admin ? `
+              <button class="btn btn-secondary btn-sm" id="btn-export">${SVG.download} Exportar</button>
+              <button class="btn btn-secondary btn-sm" id="btn-import">${SVG.upload} Importar</button>
+              <button class="btn btn-primary btn-sm" id="btn-new-cup">${SVG.plus} Nova gincana</button>
+            ` : ''}
+            <button class="btn btn-ghost btn-sm" id="btn-switch-role">Sair</button>
+          </div>
+        </div>
+      </header>
+    `;
+  }
+
+  function renderDashboard() {
+    const admin = isAdmin();
+    return `
+      <div class="page-head">
+        <h2 class="page-title">Gincanas</h2>
+        <span class="text-sm text-muted mono">${state.tournaments.length}</span>
+      </div>
+
+      ${state.tournaments.length === 0 ? `
+        <div class="empty-state">
+          <p>Nenhuma gincana cadastrada.</p>
+          ${admin ? `<button class="btn btn-primary" id="btn-empty-new">${SVG.plus} Nova gincana</button>` : ''}
+        </div>
+      ` : `
+        <div class="cup-grid">
+          ${state.tournaments.map((t) => {
+            const st = getStatusInfo(t);
+            const champ = t.championId ? t.participants.find((p) => p.id === t.championId)?.name : null;
+            return `
+              <div class="cup-card" data-open-cup="${t.id}">
+                <div class="flex justify-between items-center">
+                  <span class="pill ${st.cls}">${st.label}</span>
+                  ${admin ? `<button class="icon-btn danger" data-del-cup="${t.id}" aria-label="Excluir">${SVG.trash}</button>` : ''}
+                </div>
+                <div>
+                  <h3 style="font-size:19px;font-weight:700;">${esc(t.name)}</h3>
+                  <div class="text-xs text-muted mt-3 flex gap-3">
+                    <span class="mono">${t.participants.length} inscritos</span>
+                    <span>${t.scoring.system === 'cumulative' ? 'Soma de pontos' : `${t.scoring.winPoints}/${t.scoring.drawPoints}/${t.scoring.lossPoints}`}</span>
+                  </div>
+                </div>
+                ${champ ? `
+                  <div class="pill pill-amber" style="align-self:flex-start;">Campeão: ${esc(champ)}</div>
+                ` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+  }
+
+  function renderOverviewTab(t) {
+    const admin = isAdmin();
+    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount);
+    const isReg = t.stage === 'registration';
+
+    let flowHtml = '';
+    if (!rules.isValid) {
+      flowHtml = `<div class="text-sm text-muted">Adicione pelo menos 3 inscritos.</div>`;
+    } else if (rules.directKnockout) {
+      const stages = [];
+      let cur = rules.n;
+      while (cur >= 2) { stages.push(getPhaseName(cur)); cur /= 2; }
+      flowHtml = `
+        <div class="scheme-flow">
+          <span class="scheme-node mono">${rules.n} inscritos</span>
+          ${stages.map((s) => `<span class="scheme-arrow">→</span><span class="scheme-node highlight">${s}</span>`).join('')}
+        </div>
+      `;
+    } else {
+      flowHtml = `
+        <div class="scheme-flow">
+          <span class="scheme-node mono">${rules.n} inscritos</span>
+          <span class="scheme-arrow">→</span>
+          <span class="scheme-node">${rules.groupCount} ${rules.groupCount === 1 ? 'grupo' : 'grupos'} · <span class="mono">${rules.groupSizes.join(', ')}</span></span>
+          <span class="scheme-arrow">→</span>
+          <span class="scheme-node highlight">${rules.qualifiersCount} avançam · ${rules.startingPhaseName}</span>
+          <span class="scheme-arrow">→</span>
+          <span class="scheme-node">Final</span>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="split-layout">
+        <div class="panel">
+          <div class="flex justify-between items-center mb-4">
+            <h3 class="font-semibold">Inscritos <span class="mono text-muted">${t.participants.length}</span></h3>
+            ${!isReg ? `<span class="pill">${SVG.lock} Fechado</span>` : ''}
+          </div>
+
+          ${admin && isReg ? `
+            <form id="add-part-form" class="flex gap-2 mb-4">
+              <input class="input" id="add-part-input" placeholder="Adicionar participante..." />
+              <button type="submit" class="btn btn-primary">${SVG.plus}</button>
+            </form>
+          ` : ''}
+
+          ${t.participants.length === 0 ? `
+            <div class="text-sm text-dim" style="padding:20px 0;text-align:center;">Nenhum inscrito</div>
+          ` : `
+            <ul class="row-list">
+              ${t.participants.map((p, i) => `
+                <li class="row-item">
+                  <span><span class="mono text-dim" style="margin-right:8px;">${i + 1}</span>${esc(p.name)}</span>
+                  ${admin && isReg ? `<button class="icon-btn danger" data-rem-part="${p.id}" aria-label="Remover">${SVG.x}</button>` : ''}
+                </li>
+              `).join('')}
+            </ul>
+          `}
+
+          ${admin && isReg ? `
+            <div class="mt-4" style="display:grid;gap:12px;">
+              ${rules.isValid && !rules.directKnockout && t.matchMode === 'group_round' ? `
+                <div class="flex items-center justify-between" style="padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);">
+                  <label for="reg-group-rounds" class="text-sm text-muted">Rodadas por grupo</label>
+                  <input type="number" min="1" max="10" id="reg-group-rounds" value="${t.groupRoundsCount || 3}" class="input mono" style="width:72px;text-align:center;padding:6px 8px;" />
+                </div>
+              ` : ''}
+              <button class="btn btn-primary btn-full" id="btn-close-reg" ${!rules.isValid ? 'disabled' : ''}>
+                Encerrar inscrições
+              </button>
+            </div>
+          ` : ''}
+        </div>
+
+        <div class="panel">
+          <div class="flex justify-between items-center mb-4">
+            <h3 class="font-semibold">Esquema</h3>
+            <div class="flex gap-2">
+              ${rules.directKnockout ? `<span class="pill pill-accent">Só Mata-Mata</span>` : ''}
+              ${rules.isValid && !rules.directKnockout && rules.isPrime ? `<span class="pill">Primo</span>` : ''}
+            </div>
+          </div>
+
+          ${flowHtml}
+
+          <div class="meta-list">
+            ${rules.isValid && !rules.directKnockout ? `
+              <div class="meta-row">
+                <span>Vagas por grupo</span>
+                <span class="mono">${rules.guaranteedPerGroup}${rules.wildcardCount > 0 ? ` + ${rules.wildcardCount} melhor geral` : ''}</span>
+              </div>
+              <div class="meta-row">
+                <span>Jogos na fase de grupos</span>
+                <span class="mono">${rules.totalGroupMatches}</span>
+              </div>
+            ` : ''}
+            <div class="meta-row">
+              <span>Métricas</span>
+              <span>${esc(t.metrics.map((m) => m.name).join(' · '))}</span>
+            </div>
+            <div class="meta-row">
+              <span>Pontuação</span>
+              <span class="mono">${t.scoring.system === 'cumulative' ? 'Soma de pontos' : `${t.scoring.winPoints} / ${t.scoring.drawPoints} / ${t.scoring.lossPoints}`}</span>
+            </div>
+            <div class="meta-row">
+              <span>Desempate</span>
+              <span>${esc(t.tiebreakers.map((tb) => getTiebreakerLabel(tb, t.metrics, t.scoring.system)).join(' → '))}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderDrawTab(t) {
+    const admin = isAdmin();
+    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount);
+    const pMap = new Map(t.participants.map((p) => [p.id, p.name]));
+
+    if (t.stage === 'registration') {
+      return `
+        <div class="empty-state">
+          <p>Encerre as inscrições para liberar o sorteio.</p>
+        </div>
+      `;
+    }
+
+    const canDraw = admin && t.stage === 'draw';
+
+    return `
+      <div class="page-head">
+        <h3 class="font-semibold" style="font-size:18px;">Sorteio</h3>
+        ${canDraw ? `
+          <div class="flex gap-2">
+            <button class="btn btn-secondary" id="btn-run-draw">${SVG.shuffle} ${t.drawDone ? 'Sortear novamente' : 'Sortear'}</button>
+            <button class="btn btn-primary" id="btn-confirm-draw" ${!t.drawDone ? 'disabled' : ''}>${SVG.check} Iniciar gincana</button>
+          </div>
+        ` : `<span class="pill pill-accent">Confirmado</span>`}
+      </div>
+
+      ${!t.drawDone ? `
+        <div class="empty-state">
+          <p>Aguardando sorteio.</p>
+        </div>
+      ` : rules.directKnockout ? `
+        <div class="grid-3">
+          ${t.knockoutMatches.filter((m) => m.roundIndex === 0).map((m, i) => `
+            <div class="match-card">
+              <div class="text-xs text-dim">${rules.startingPhaseName} · Jogo ${i + 1}</div>
+              <div class="match-player">${esc(pMap.get(m.participantAId) || '')}</div>
+              <div class="match-player">${esc(pMap.get(m.participantBId) || '')}</div>
+            </div>
+          `).join('')}
+        </div>
+      ` : `
+        <div class="grid-2">
+          ${t.groups.map((g) => {
+            const gMatches = t.groupMatches.filter((m) => m.groupId === g.id);
+            return `
+              <div class="panel">
+                <div class="flex justify-between items-center mb-3">
+                  <span class="font-semibold">${esc(g.name)}</span>
+                  <span class="text-xs text-muted mono">${g.participantIds.length}</span>
+                </div>
+                <div class="flex flex-wrap gap-2 mb-4">
+                  ${g.participantIds.map((pid) => `<span class="pill">${esc(pMap.get(pid) || '')}</span>`).join('')}
+                </div>
+                <div class="row-list">
+                  ${gMatches.map((m) => `
+                    <div class="row-item">
+                      ${t.matchMode === '1v1'
+                        ? `<span>${esc(pMap.get(m.participantIds[0]))} <span class="text-dim">vs</span> ${esc(pMap.get(m.participantIds[1]))}</span>`
+                        : `<span>Rodada ${m.roundNumber}</span>`}
+                      <span class="mono text-dim text-xs">R${m.roundNumber}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+  }
+
+  function renderGroupsTab(t) {
+    const admin = isAdmin();
+    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount);
+    if (t.stage === 'registration' || t.stage === 'draw') {
+      return `<div class="empty-state"><p>Confirme o sorteio para iniciar.</p></div>`;
+    }
+
+    const { byGroup } = computeGroupStandings(t);
+    const pMap = new Map(t.participants.map((p) => [p.id, p.name]));
+    const total = t.groupMatches.length;
+    const done = t.groupMatches.filter((m) => m.completed).length;
+    const rem = total - done;
+    const allDone = total > 0 && rem === 0;
+    const koStarted = t.stage === 'knockout';
+
+    return `
+      <div class="page-head">
+        <div class="flex items-center gap-3">
+          <span class="text-sm text-muted">Concluídos</span>
+          <span class="pill ${allDone ? 'pill-accent' : ''} mono">${done}/${total}</span>
+        </div>
+        ${admin ? `
+          <button class="btn ${allDone && !koStarted ? 'btn-primary' : 'btn-secondary'}" id="btn-gen-ko" ${!allDone || koStarted ? 'disabled' : ''}>
+            ${koStarted ? 'Mata-Mata gerado' : allDone ? 'Gerar Mata-Mata' : `Faltam ${rem}`}
+          </button>
+        ` : ''}
+      </div>
+
+      ${t.groups.map((g) => {
+        const rows = byGroup[g.id] || [];
+        const matches = t.groupMatches.filter((m) => m.groupId === g.id);
+        return `
+          <div class="panel mb-4" style="padding:0;overflow:hidden;">
+            <div class="flex justify-between items-center" style="padding:14px 18px;border-bottom:1px solid var(--border);">
+              <span class="font-semibold">${esc(g.name)}</span>
+              <span class="text-xs text-dim">${rules.wildcardCount > 0 ? 'Verde: direto · Âmbar: melhor geral' : 'Verde: classificado'}</span>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Jogador</th>
+                    <th class="text-center">J</th>
+                    ${t.scoring.system === 'result' ? '<th class="text-center">V</th><th class="text-center">E</th><th class="text-center">D</th>' : ''}
+                    <th class="text-right">${t.scoring.system === 'cumulative' ? 'Total' : 'Pts'}</th>
+                    <th class="text-right">Média</th>
+                    ${t.metrics.map((m) => `<th class="text-right">${esc(m.name)}</th>`).join('')}
+                    <th class="text-right">Saldo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${rows.map((r) => `
+                    <tr class="${r.qualificationType === 'direct' ? 'qual-direct' : r.qualificationType === 'wildcard' ? 'qual-wildcard' : ''}">
+                      <td class="mono text-muted">${r.rankInGroup}</td>
+                      <td class="font-semibold">${esc(r.participantName)}</td>
+                      <td class="text-center mono">${r.played}</td>
+                      ${t.scoring.system === 'result' ? `
+                        <td class="text-center mono">${r.wins}</td>
+                        <td class="text-center mono text-muted">${r.draws}</td>
+                        <td class="text-center mono text-muted">${r.losses}</td>
+                      ` : ''}
+                      <td class="text-right mono font-semibold" style="color:var(--accent)">${fmtNum(r.tablePoints)}</td>
+                      <td class="text-right mono text-muted">${r.avgTablePoints.toFixed(2)}</td>
+                      ${t.metrics.map((m) => `<td class="text-right mono">${fmtNum(r.metricTotals[m.id] || 0)}</td>`).join('')}
+                      <td class="text-right mono text-muted">${r.scoreDiff > 0 ? '+' : ''}${fmtNum(r.scoreDiff)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+
+            <div style="padding:16px;border-top:1px solid var(--border);">
+              <div class="grid-3">
+                ${matches.map((m) => {
+                  const is1v1 = t.matchMode === '1v1' && m.participantIds.length === 2;
+                  return `
+                    <div class="match-card ${m.completed ? 'done' : ''}">
+                      <div class="flex justify-between text-xs text-dim">
+                        <span class="mono">R${m.roundNumber}</span>
+                        <span>${m.completed ? 'Salvo' : 'Pendente'}</span>
+                      </div>
+                      ${m.participantIds.map((pid) => {
+                        const tot = m.completed ? calculateMatchTotal(m.scores[pid], t.metrics) : null;
+                        let isWin = false;
+                        if (is1v1 && m.completed) {
+                          const other = m.participantIds.find((x) => x !== pid);
+                          isWin = tot > calculateMatchTotal(m.scores[other], t.metrics);
+                        }
+                        return `
+                          <div class="match-player ${isWin ? 'win' : ''}">
+                            <span>${esc(pMap.get(pid) || '')}</span>
+                            <span class="mono">${tot !== null ? fmtNum(tot) : '—'}</span>
+                          </div>
+                        `;
+                      }).join('')}
+                      ${admin && !koStarted ? `
+                        <button class="btn btn-secondary btn-sm" data-edit-gm="${m.id}">
+                          ${SVG.edit} ${m.completed ? 'Editar' : 'Registrar'}
+                        </button>
+                      ` : ''}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    `;
+  }
+
+  function renderKnockoutTab(t) {
+    const admin = isAdmin();
+    if (t.stage !== 'knockout' || !t.knockoutMatches.length) {
+      return `<div class="empty-state"><p>Mata-Mata ainda não iniciado.</p></div>`;
+    }
+
+    const pMap = new Map(t.participants.map((p) => [p.id, p.name]));
+    const maxR = Math.max(...t.knockoutMatches.map((m) => m.roundIndex));
+    const champName = t.championId ? pMap.get(t.championId) : null;
+
+    const roundsHtml = Array.from({ length: maxR + 1 }, (_, r) => {
+      const rMatches = t.knockoutMatches.filter((m) => m.roundIndex === r).sort((a, b) => a.matchIndex - b.matchIndex);
+      const title = getPhaseName(rMatches.length * 2);
+
+      return `
+        <div class="bracket-col">
+          <div class="bracket-head">
+            <span>${title}</span>
+            <span class="mono text-xs text-dim">${rMatches.length}</span>
+          </div>
+          <div class="bracket-col-list">
+            ${rMatches.map((m) => {
+              const pA = m.participantAId ? pMap.get(m.participantAId) : null;
+              const pB = m.participantBId ? pMap.get(m.participantBId) : null;
+              const totA = m.completed && m.participantAId ? calculateMatchTotal(m.scores[m.participantAId], t.metrics) : null;
+              const totB = m.completed && m.participantBId ? calculateMatchTotal(m.scores[m.participantBId], t.metrics) : null;
+              const canPlay = admin && m.participantAId && m.participantBId;
+
+              return `
+                <div class="match-card ${m.completed ? 'done' : ''}">
+                  ${m.decidedBy ? `<div class="text-xs text-muted">${esc(m.decidedBy)}</div>` : ''}
+                  <div class="match-player ${m.winnerId && m.winnerId === m.participantAId ? 'win' : ''}">
+                    <span>${pA ? esc(pA) : '<span class="text-dim">A definir</span>'}</span>
+                    <span class="mono">${totA !== null ? fmtNum(totA) : '—'}</span>
+                  </div>
+                  <div class="match-player ${m.winnerId && m.winnerId === m.participantBId ? 'win' : ''}">
+                    <span>${pB ? esc(pB) : '<span class="text-dim">A definir</span>'}</span>
+                    <span class="mono">${totB !== null ? fmtNum(totB) : '—'}</span>
+                  </div>
+                  ${canPlay ? `
+                    <button class="btn btn-secondary btn-sm" data-edit-km="${m.id}">
+                      ${SVG.edit} ${m.completed ? 'Editar' : 'Registrar'}
+                    </button>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      ${champName ? `
+        <div class="champion-box">
+          <div>
+            <div class="text-xs text-muted">Campeão</div>
+            <div class="champion-name">${esc(champName)}</div>
+          </div>
+          <div class="brand-dot" style="width:44px;height:44px;">${SVG.trophy}</div>
+        </div>
+      ` : ''}
+
+      <div class="bracket-scroll">
+        <div class="bracket-cols">${roundsHtml}</div>
+      </div>
+    `;
+  }
+
+  function renderTournamentDetail(t) {
+    const admin = isAdmin();
+    const st = getStatusInfo(t);
+    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount);
+
+    let tabContent = '';
+    if (state.activeTab === 'overview') tabContent = renderOverviewTab(t);
+    else if (state.activeTab === 'draw') tabContent = renderDrawTab(t);
+    else if (state.activeTab === 'groups') tabContent = renderGroupsTab(t);
+    else if (state.activeTab === 'knockout') tabContent = renderKnockoutTab(t);
+
+    return `
+      <div class="page-head divider-bottom">
+        <div class="flex items-center gap-3">
+          <button class="icon-btn" id="btn-back-dash" aria-label="Voltar">${SVG.back}</button>
+          <h2 class="page-title">${esc(t.name)}</h2>
+          <span class="pill ${st.cls}">${st.label}</span>
+        </div>
+        ${admin ? `<button class="btn btn-danger btn-sm" id="btn-reset-cup">${SVG.rotate} Resetar</button>` : ''}
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn ${state.activeTab === 'overview' ? 'active' : ''}" data-tab="overview">Inscrições</button>
+        <button class="tab-btn ${state.activeTab === 'draw' ? 'active' : ''}" data-tab="draw">Sorteio</button>
+        ${!rules.directKnockout ? `
+          <button class="tab-btn ${state.activeTab === 'groups' ? 'active' : ''}" data-tab="groups">Grupos</button>
+        ` : ''}
+        <button class="tab-btn ${state.activeTab === 'knockout' ? 'active' : ''}" data-tab="knockout">Mata-Mata</button>
+      </div>
+
+      ${tabContent}
+    `;
+  }
+
+  // --- Main Render ---
+  function render() {
+    if (!state.role) {
+      renderAuthScreen();
+      return;
+    }
+
+    const app = document.getElementById('app');
+    const selected = getSelected();
+
+    app.innerHTML = `
+      ${renderHeader()}
+      <main class="container">
+        ${selected ? renderTournamentDetail(selected) : renderDashboard()}
+      </main>
+    `;
+
+    document.getElementById('nav-home').onclick = () => { state.selectedId = null; render(); };
+    document.getElementById('btn-switch-role').onclick = () => {
+      state.role = null;
+      sessionStorage.removeItem(ROLE_SESSION_KEY);
+      render();
+    };
+
+    const btnExp = document.getElementById('btn-export');
+    if (btnExp) btnExp.onclick = exportBackup;
+    const btnImp = document.getElementById('btn-import');
+    if (btnImp) btnImp.onclick = () => document.getElementById('import-file-input').click();
+    const btnNew = document.getElementById('btn-new-cup');
+    if (btnNew) btnNew.onclick = openCreateModal;
+    const btnEmptyNew = document.getElementById('btn-empty-new');
+    if (btnEmptyNew) btnEmptyNew.onclick = openCreateModal;
+
+    app.querySelectorAll('[data-open-cup]').forEach((card) => {
+      card.onclick = () => {
+        const id = card.dataset.openCup;
+        const cup = state.tournaments.find((x) => x.id === id);
+        state.selectedId = id;
+        if (cup.stage === 'knockout') state.activeTab = 'knockout';
+        else if (cup.stage === 'groups') state.activeTab = 'groups';
+        else if (cup.stage === 'draw') state.activeTab = 'draw';
+        else state.activeTab = 'overview';
+        render();
+      };
+    });
+
+    app.querySelectorAll('[data-del-cup]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.delCup;
+        openConfirmModal('Excluir gincana?', 'Todos os dados desta gincana serão apagados.', 'Excluir', () => {
+          state.tournaments = state.tournaments.filter((x) => x.id !== id);
+          if (state.selectedId === id) state.selectedId = null;
+          saveTournaments();
+          render();
+        });
+      };
+    });
+
+    if (!selected) return;
+
+    document.getElementById('btn-back-dash').onclick = () => { state.selectedId = null; render(); };
+    app.querySelectorAll('[data-tab]').forEach((btn) => {
+      btn.onclick = () => { state.activeTab = btn.dataset.tab; render(); };
+    });
+
+    const btnReset = document.getElementById('btn-reset-cup');
+    if (btnReset) {
+      btnReset.onclick = () => {
+        openConfirmModal('Resetar gincana?', 'Apaga o sorteio e todos os resultados. Os inscritos são mantidos.', 'Resetar', () => {
+          updateTournament(selected.id, (t) => ({
+            ...t,
+            stage: 'registration',
+            drawDone: false,
+            groups: [],
+            groupMatches: [],
+            knockoutMatches: [],
+            championId: null,
+          }));
+          state.activeTab = 'overview';
+          render();
+        });
+      };
+    }
+
+    const addForm = document.getElementById('add-part-form');
+    if (addForm) {
+      addForm.onsubmit = (e) => {
+        e.preventDefault();
+        const inp = document.getElementById('add-part-input');
+        const names = inp.value.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
+        if (!names.length) return;
+        updateTournament(selected.id, (t) => {
+          const existing = new Set(t.participants.map((p) => p.name.toLowerCase()));
+          const added = [];
+          for (const n of names) {
+            if (!existing.has(n.toLowerCase())) {
+              existing.add(n.toLowerCase());
+              added.push({ id: genId('p'), name: n, drawSeed: Math.random() });
+            }
+          }
+          return { ...t, participants: [...t.participants, ...added] };
+        });
+        document.getElementById('add-part-input')?.focus();
+      };
+    }
+
+    app.querySelectorAll('[data-rem-part]').forEach((btn) => {
+      btn.onclick = () => {
+        const pid = btn.dataset.remPart;
+        updateTournament(selected.id, (t) => ({
+          ...t,
+          participants: t.participants.filter((p) => p.id !== pid),
+        }));
+      };
+    });
+
+    const regRoundsInput = document.getElementById('reg-group-rounds');
+    if (regRoundsInput) {
+      regRoundsInput.onchange = (e) => {
+        const val = Math.max(1, Math.min(10, Number(e.target.value) || 1));
+        updateTournament(selected.id, (t) => ({ ...t, groupRoundsCount: val }));
+      };
+    }
+
+    const btnCloseReg = document.getElementById('btn-close-reg');
+    if (btnCloseReg) {
+      btnCloseReg.onclick = () => {
+        updateTournament(selected.id, (t) => ({ ...t, stage: 'draw', drawDone: false }));
+        state.activeTab = 'draw';
+        render();
+      };
+    }
+
+    const btnRunDraw = document.getElementById('btn-run-draw');
+    if (btnRunDraw) {
+      btnRunDraw.onclick = () => {
+        updateTournament(selected.id, (t) => performDraw(t));
+      };
+    }
+
+    const btnConfirmDraw = document.getElementById('btn-confirm-draw');
+    if (btnConfirmDraw) {
+      btnConfirmDraw.onclick = () => {
+        const rules = computeRules(selected.participants.length, selected.matchMode, selected.groupRoundsCount);
+        const nextStage = rules.directKnockout ? 'knockout' : 'groups';
+        updateTournament(selected.id, (t) => ({ ...t, stage: nextStage }));
+        state.activeTab = nextStage;
+        render();
+      };
+    }
+
+    const pMap = new Map(selected.participants.map((p) => [p.id, p.name]));
+    app.querySelectorAll('[data-edit-gm]').forEach((btn) => {
+      btn.onclick = () => {
+        const mid = btn.dataset.editGm;
+        const m = selected.groupMatches.find((x) => x.id === mid);
+        if (!m) return;
+        const gName = selected.groups.find((g) => g.id === m.groupId)?.name || '';
+        const title = selected.matchMode === '1v1'
+          ? `${pMap.get(m.participantIds[0])} vs ${pMap.get(m.participantIds[1])}`
+          : `Rodada ${m.roundNumber}`;
+        openScoreModal(
+          title,
+          gName,
+          m.participantIds.map((id) => ({ id, name: pMap.get(id) || '' })),
+          selected.metrics,
+          m.scores,
+          (scores) => {
+            updateTournament(selected.id, (t) => ({
+              ...t,
+              groupMatches: t.groupMatches.map((x) => (x.id === mid ? { ...x, scores, completed: true } : x)),
+            }));
+          }
+        );
+      };
+    });
+
+    const btnGenKo = document.getElementById('btn-gen-ko');
+    if (btnGenKo) {
+      btnGenKo.onclick = () => {
+        updateTournament(selected.id, (t) => ({
+          ...t,
+          knockoutMatches: generateKnockoutFromGroups(t),
+          stage: 'knockout',
+          championId: null,
+        }));
+        state.activeTab = 'knockout';
+        render();
+      };
+    }
+
+    app.querySelectorAll('[data-edit-km]').forEach((btn) => {
+      btn.onclick = () => {
+        const mid = btn.dataset.editKm;
+        const m = selected.knockoutMatches.find((x) => x.id === mid);
+        if (!m || !m.participantAId || !m.participantBId) return;
+        const rCount = selected.knockoutMatches.filter((x) => x.roundIndex === m.roundIndex).length;
+        openScoreModal(
+          `${pMap.get(m.participantAId)} vs ${pMap.get(m.participantBId)}`,
+          getPhaseName(rCount * 2),
+          [
+            { id: m.participantAId, name: pMap.get(m.participantAId) || '' },
+            { id: m.participantBId, name: pMap.get(m.participantBId) || '' },
+          ],
+          selected.metrics,
+          m.scores,
+          (scores) => {
+            updateTournament(selected.id, (t) => saveKnockoutScore(t, mid, scores));
+          }
+        );
+      };
+    });
+  }
+
+  render();
+})();
