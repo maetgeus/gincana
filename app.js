@@ -730,6 +730,9 @@
 
   function isAdmin() { return state.role === 'admin'; }
   function getSelected() { return state.tournaments.find((t) => t.id === state.selectedId) || null; }
+  function hasAnyResultSaved(t) {
+    return (t.groupMatches || []).some((m) => m.completed) || (t.knockoutMatches || []).some((m) => m.completed);
+  }
 
   function updateTournament(id, fn) {
     state.tournaments = state.tournaments.map((t) => (t.id === id ? fn(t) : t));
@@ -787,20 +790,36 @@
     document.getElementById('modal-root').innerHTML = '';
   }
 
-  function openCreateModal() {
-    let draft = {
-      name: '',
-      nameErr: '',
-      matchMode: '1v1',
-      metrics: [{ id: 'metric_default', name: 'Pontos', includeInTotal: true }],
-      scoringSystem: 'result',
-      winPoints: 3,
-      drawPoints: 1,
-      lossPoints: 0,
-      tiebreakers: ['table_points', 'head_to_head', 'average_or_diff', 'random_draw'],
-      tiebreakersOpen: false,
-      showModeInfo: false,
-    };
+  function openCreateModal(existing = null) {
+    const isEdit = Boolean(existing);
+    let draft = isEdit
+      ? {
+          name: existing.name,
+          nameErr: '',
+          matchMode: existing.matchMode || '1v1',
+          groupRoundsCount: existing.groupRoundsCount || 3,
+          metrics: (existing.metrics || []).map((m) => ({ ...m })),
+          scoringSystem: existing.scoring?.system || 'result',
+          winPoints: existing.scoring?.winPoints ?? 3,
+          drawPoints: existing.scoring?.drawPoints ?? 1,
+          lossPoints: existing.scoring?.lossPoints ?? 0,
+          tiebreakers: [...(existing.tiebreakers || ['table_points', 'head_to_head', 'average_or_diff', 'random_draw'])],
+          tiebreakersOpen: false,
+          showModeInfo: false,
+        }
+      : {
+          name: '',
+          nameErr: '',
+          matchMode: '1v1',
+          metrics: [{ id: 'metric_default', name: 'Pontos', includeInTotal: true }],
+          scoringSystem: 'result',
+          winPoints: 3,
+          drawPoints: 1,
+          lossPoints: 0,
+          tiebreakers: ['table_points', 'head_to_head', 'average_or_diff', 'random_draw'],
+          tiebreakersOpen: false,
+          showModeInfo: false,
+        };
     let draggedIdx = null;
 
     function renderModal() {
@@ -809,7 +828,7 @@
         <div class="modal-backdrop">
           <div class="modal">
             <div class="modal-header">
-              <h3>Nova Gincana</h3>
+              <h3>${isEdit ? 'Editar Gincana' : 'Nova Gincana'}</h3>
               <button class="icon-btn" id="cm-close" aria-label="Fechar">${SVG.x}</button>
             </div>
             <div class="modal-body">
@@ -828,6 +847,12 @@
                   <button type="button" class="seg-btn ${draft.matchMode === '1v1' ? 'active' : ''}" id="cm-m-1v1">1x1</button>
                   <button type="button" class="seg-btn ${draft.matchMode === 'group_round' ? 'active' : ''}" id="cm-m-grp">Todos na rodada</button>
                 </div>
+                ${isEdit && existing.groups.length > 0 && draft.matchMode === 'group_round' ? `
+                  <div class="flex items-center justify-between mt-3">
+                    <span class="text-sm text-muted">Rodadas por grupo</span>
+                    <input type="number" min="1" max="10" id="cm-edit-rounds" value="${draft.groupRoundsCount}" class="input mono" style="width:72px;text-align:center;" />
+                  </div>
+                ` : ''}
               </div>
 
               <div class="field">
@@ -908,7 +933,7 @@
             </div>
             <div class="modal-footer">
               <button type="button" class="btn btn-ghost" id="cm-cancel">Cancelar</button>
-              <button type="button" class="btn btn-primary" id="cm-submit">Criar gincana</button>
+              <button type="button" class="btn btn-primary" id="cm-submit">${isEdit ? 'Salvar alterações' : 'Criar gincana'}</button>
             </div>
           </div>
         </div>
@@ -947,6 +972,8 @@
 
       document.getElementById('cm-m-1v1').onclick = () => { draft.matchMode = '1v1'; renderModal(); };
       document.getElementById('cm-m-grp').onclick = () => { draft.matchMode = 'group_round'; renderModal(); };
+      const editRoundsIn = document.getElementById('cm-edit-rounds');
+      if (editRoundsIn) editRoundsIn.oninput = (e) => { draft.groupRoundsCount = Math.max(1, Math.min(10, Number(e.target.value) || 1)); };
 
       document.getElementById('cm-s-res').onclick = () => { draft.scoringSystem = 'result'; renderModal(); };
       document.getElementById('cm-s-cum').onclick = () => { draft.scoringSystem = 'cumulative'; renderModal(); };
@@ -1060,6 +1087,45 @@
         }
         const metrics = draft.metrics.length ? draft.metrics : [{ id: 'metric_default', name: 'Pontos', includeInTotal: true }];
         if (!metrics.some((m) => m.includeInTotal)) metrics[0].includeInTotal = true;
+
+        if (isEdit) {
+          updateTournament(existing.id, (t) => {
+            const nextRounds = draft.groupRoundsCount || t.groupRoundsCount || 3;
+            const updated = {
+              ...t,
+              name: draft.name.trim(),
+              matchMode: draft.matchMode,
+              groupRoundsCount: nextRounds,
+              metrics,
+              scoring: {
+                system: draft.scoringSystem,
+                winPoints: draft.winPoints,
+                drawPoints: draft.drawPoints,
+                lossPoints: draft.lossPoints,
+                allowDraw: draft.drawPoints !== 0,
+              },
+              tiebreakers: draft.tiebreakers,
+            };
+            // If groups were already drawn and no match has been saved yet, regenerate matches when mode or rounds changed
+            if (
+              t.groups.length > 0 &&
+              !hasAnyResultSaved(t) &&
+              (t.matchMode !== draft.matchMode || (draft.matchMode === 'group_round' && t.groupRoundsCount !== nextRounds))
+            ) {
+              const newGroupMatches = [];
+              t.groups.forEach((g) => {
+                if (draft.matchMode === '1v1') newGroupMatches.push(...generateRoundRobin(g));
+                else newGroupMatches.push(...generateGroupRounds(g, nextRounds));
+              });
+              updated.groupMatches = newGroupMatches;
+              state.groupRoundView = {};
+            }
+            return updated;
+          });
+          closeModal();
+          showToast('Gincana atualizada');
+          return;
+        }
 
         const newT = {
           id: genId('cup'),
@@ -1444,6 +1510,10 @@
               </div>
             ` : ''}
             <div class="meta-row">
+              <span>Formato</span>
+              <span>${t.matchMode === '1v1' ? '1x1' : 'Todos na rodada'}</span>
+            </div>
+            <div class="meta-row">
               <span>Métricas</span>
               <span>${esc(t.metrics.map((m) => m.name).join(' · '))}</span>
             </div>
@@ -1757,7 +1827,12 @@
           <h2 class="page-title">${esc(t.name)}</h2>
           <span class="pill ${st.cls}">${st.label}</span>
         </div>
-        ${admin ? `<button class="btn btn-danger btn-sm" id="btn-reset-cup">${SVG.rotate} Resetar</button>` : ''}
+        ${admin ? `
+          <div class="flex gap-2">
+            ${!hasAnyResultSaved(t) ? `<button class="btn btn-secondary btn-sm" id="btn-edit-cup">${SVG.edit} Editar</button>` : ''}
+            <button class="btn btn-danger btn-sm" id="btn-reset-cup">${SVG.rotate} Resetar</button>
+          </div>
+        ` : ''}
       </div>
 
       <div class="tabs">
@@ -1802,9 +1877,9 @@
     const btnImp = document.getElementById('btn-import');
     if (btnImp) btnImp.onclick = () => document.getElementById('import-file-input').click();
     const btnNew = document.getElementById('btn-new-cup');
-    if (btnNew) btnNew.onclick = openCreateModal;
+    if (btnNew) btnNew.onclick = () => openCreateModal();
     const btnEmptyNew = document.getElementById('btn-empty-new');
-    if (btnEmptyNew) btnEmptyNew.onclick = openCreateModal;
+    if (btnEmptyNew) btnEmptyNew.onclick = () => openCreateModal();
 
     app.querySelectorAll('[data-open-cup]').forEach((card) => {
       card.onclick = () => {
@@ -1838,6 +1913,9 @@
     app.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.onclick = () => { state.activeTab = btn.dataset.tab; render(); };
     });
+
+    const btnEditCup = document.getElementById('btn-edit-cup');
+    if (btnEditCup) btnEditCup.onclick = () => openCreateModal(selected);
 
     const btnReset = document.getElementById('btn-reset-cup');
     if (btnReset) {
