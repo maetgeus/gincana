@@ -10,6 +10,35 @@
   const SUPABASE_KEY = 'sb_publishable_Ab-zcny0GryhF0cAAX1iRg_LvTWCLwu';
   const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
   let lastLocalSaveAt = 0;
+  let syncStatus = sb ? 'synced' : 'local'; // 'saving' | 'synced' | 'error' | 'local'
+  let pendingCloudSaves = 0;
+
+  window.addEventListener('beforeunload', (e) => {
+    if (pendingCloudSaves > 0) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+
+  function updateSyncBadgeDOM() {
+    const el = document.getElementById('cloud-sync-pill');
+    if (!el) return;
+    if (syncStatus === 'saving') {
+      el.className = 'pill pill-amber';
+      el.textContent = 'Salvando...';
+    } else if (syncStatus === 'synced') {
+      el.className = 'pill pill-accent';
+      el.textContent = 'Salvo na nuvem';
+    } else if (syncStatus === 'error') {
+      el.className = 'pill';
+      el.style.color = '#fca5a5';
+      el.style.borderColor = 'rgba(239,68,68,0.4)';
+      el.textContent = 'Erro ao salvar';
+    } else {
+      el.className = 'pill';
+      el.textContent = 'Local';
+    }
+  }
 
   // Crisp inline SVG icons (no emojis)
   const SVG = {
@@ -145,27 +174,50 @@
     }
   }
 
-  function saveTournaments() {
+  function saveTournaments(notifySaved = false) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state.tournaments));
     } catch (e) {
       console.error(e);
     }
-    if (sb) {
-      lastLocalSaveAt = Date.now();
-      sb.from('gincana_state')
-        .upsert({
-          id: 'main',
-          data: state.tournaments,
-          updated_at: new Date().toISOString(),
-        })
-        .then(({ error }) => {
-          if (error) {
-            console.error('Supabase save error:', error);
-            showToast('Erro ao sincronizar na nuvem', true);
-          }
-        });
-    }
+    if (!sb) return Promise.resolve(true);
+
+    lastLocalSaveAt = Date.now();
+    pendingCloudSaves++;
+    syncStatus = 'saving';
+    updateSyncBadgeDOM();
+
+    return sb
+      .from('gincana_state')
+      .upsert({
+        id: 'main',
+        data: state.tournaments,
+        updated_at: new Date().toISOString(),
+      })
+      .then(({ error }) => {
+        pendingCloudSaves = Math.max(0, pendingCloudSaves - 1);
+        if (error) {
+          console.error('Supabase save error:', error);
+          syncStatus = 'error';
+          updateSyncBadgeDOM();
+          showToast('Erro ao salvar na nuvem', true);
+          return false;
+        }
+        if (pendingCloudSaves === 0) {
+          syncStatus = 'synced';
+          updateSyncBadgeDOM();
+        }
+        if (notifySaved) showToast('Salvo na nuvem');
+        return true;
+      })
+      .catch((err) => {
+        pendingCloudSaves = Math.max(0, pendingCloudSaves - 1);
+        console.error('Supabase network error:', err);
+        syncStatus = 'error';
+        updateSyncBadgeDOM();
+        showToast('Sem conexão — não salvo na nuvem', true);
+        return false;
+      });
   }
 
   async function initCloudSync() {
@@ -844,10 +896,11 @@
     return hasGroup || hasKo;
   }
 
-  function updateTournament(id, fn) {
+  function updateTournament(id, fn, notifySaved = false) {
     state.tournaments = state.tournaments.map((t) => (t.id === id ? fn(t) : t));
-    saveTournaments();
+    const savePromise = saveTournaments(notifySaved);
     render();
+    return savePromise;
   }
 
   function getStatusInfo(t) {
@@ -1336,9 +1389,14 @@
       };
     });
 
-    document.getElementById('sm-form').onsubmit = (e) => {
+    document.getElementById('sm-form').onsubmit = async (e) => {
       e.preventDefault();
-      onSave(getNumeric());
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Salvando...';
+      }
+      await Promise.resolve(onSave(getNumeric()));
       closeModal();
     };
   }
@@ -1461,6 +1519,7 @@
           </button>
 
           <div class="topbar-right">
+            ${admin ? `<span id="cloud-sync-pill" class="pill ${syncStatus === 'saving' ? 'pill-amber' : syncStatus === 'synced' ? 'pill-accent' : ''}">${syncStatus === 'saving' ? 'Salvando...' : syncStatus === 'synced' ? 'Salvo na nuvem' : syncStatus === 'error' ? 'Erro ao salvar' : 'Local'}</span>` : ''}
             <span class="pill ${admin ? 'pill-accent' : ''}">${admin ? 'Administrador' : 'Participante'}</span>
             ${admin ? `
               <button class="btn btn-primary btn-sm" id="btn-new-cup">${SVG.plus} Nova gincana</button>
@@ -2241,10 +2300,14 @@
           (scores) => {
             const allScored = m.participantIds.every((pid) => scores[pid] !== undefined);
             if (allScored) delete state.groupRoundView[m.groupId];
-            updateTournament(selected.id, (t) => ({
-              ...t,
-              groupMatches: t.groupMatches.map((x) => (x.id === mid ? { ...x, scores, completed: allScored } : x)),
-            }));
+            return updateTournament(
+              selected.id,
+              (t) => ({
+                ...t,
+                groupMatches: t.groupMatches.map((x) => (x.id === mid ? { ...x, scores, completed: allScored } : x)),
+              }),
+              true
+            );
           }
         );
       };
@@ -2279,9 +2342,7 @@
           ],
           selected.metrics,
           m.scores,
-          (scores) => {
-            updateTournament(selected.id, (t) => saveKnockoutScore(t, mid, scores));
-          }
+          (scores) => updateTournament(selected.id, (t) => saveKnockoutScore(t, mid, scores), true)
         );
       };
     });
