@@ -182,14 +182,15 @@
     }
   }
 
-  function computeRules(n, matchMode, groupRoundsCount) {
+  function computeRules(n, matchMode, groupRoundsCount, groupRoundLayout = 'groups') {
     const isValid = n >= 3;
     const prime = isPrime(n);
     const directKnockout = isPowerOfTwo(n);
+    const isGeneralTable = matchMode === 'group_round' && groupRoundLayout === 'general';
 
     if (!isValid) {
       return {
-        n, isValid: false, isPrime: prime, directKnockout: false,
+        n, isValid: false, isPrime: prime, directKnockout: false, isGeneralTable: false,
         groupCount: 0, groupSizes: [], qualifiersCount: 0,
         guaranteedPerGroup: 0, wildcardCount: 0,
         startingPhaseName: '-', totalGroupMatches: 0,
@@ -198,7 +199,7 @@
 
     if (directKnockout) {
       return {
-        n, isValid: true, isPrime: false, directKnockout: true,
+        n, isValid: true, isPrime: false, directKnockout: true, isGeneralTable: false,
         groupCount: 0, groupSizes: [], qualifiersCount: n,
         guaranteedPerGroup: 0, wildcardCount: 0,
         startingPhaseName: getPhaseName(n), totalGroupMatches: 0,
@@ -206,7 +207,7 @@
     }
 
     let groupSizes;
-    if (n <= 5) {
+    if (isGeneralTable || n <= 5) {
       groupSizes = [n];
     } else {
       const g = Math.ceil(n / 4);
@@ -233,7 +234,7 @@
     }, 0);
 
     return {
-      n, isValid: true, isPrime: prime, directKnockout: false,
+      n, isValid: true, isPrime: prime, directKnockout: false, isGeneralTable,
       groupCount, groupSizes, qualifiersCount: k,
       guaranteedPerGroup, wildcardCount,
       startingPhaseName: getPhaseName(k), totalGroupMatches,
@@ -326,7 +327,7 @@
   }
 
   function performDraw(t) {
-    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount);
+    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount, t.groupRoundLayout);
     if (!rules.isValid) return t;
 
     const shuffled = shuffle(t.participants).map((p) => ({
@@ -383,8 +384,10 @@
       const slice = shuffled.slice(cursor, cursor + sz);
       cursor += sz;
       groups.push({
-        id: `group_${letter.toLowerCase()}`,
-        name: rules.groupSizes.length === 1 ? 'Grupo Único' : `Grupo ${letter}`,
+        id: rules.isGeneralTable ? 'group_geral' : `group_${letter.toLowerCase()}`,
+        name: rules.isGeneralTable
+          ? 'Tabela Geral'
+          : (rules.groupSizes.length === 1 ? 'Grupo Único' : `Grupo ${letter}`),
         participantIds: slice.map((p) => p.id),
       });
     });
@@ -453,7 +456,7 @@
 
   function computeGroupStandings(t) {
     const pMap = new Map(t.participants.map((p) => [p.id, p]));
-    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount);
+    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount, t.groupRoundLayout);
     const byGroup = {};
     const allRows = [];
 
@@ -798,6 +801,7 @@
           nameErr: '',
           matchMode: existing.matchMode || '1v1',
           groupRoundsCount: existing.groupRoundsCount || 3,
+          groupRoundLayout: existing.groupRoundLayout || 'groups',
           metrics: (existing.metrics || []).map((m) => ({ ...m })),
           scoringSystem: existing.scoring?.system || 'result',
           winPoints: existing.scoring?.winPoints ?? 3,
@@ -848,8 +852,12 @@
                   <button type="button" class="seg-btn ${draft.matchMode === 'group_round' ? 'active' : ''}" id="cm-m-grp">Todos na rodada</button>
                 </div>
                 ${isEdit && existing.groups.length > 0 && draft.matchMode === 'group_round' ? `
+                  <div class="segmented mt-3">
+                    <button type="button" class="seg-btn ${draft.groupRoundLayout === 'groups' ? 'active' : ''}" id="cm-lay-grp">Em grupos</button>
+                    <button type="button" class="seg-btn ${draft.groupRoundLayout === 'general' ? 'active' : ''}" id="cm-lay-gen">Tabela geral</button>
+                  </div>
                   <div class="flex items-center justify-between mt-3">
-                    <span class="text-sm text-muted">Rodadas por grupo</span>
+                    <span class="text-sm text-muted">Rodadas</span>
                     <input type="number" min="1" max="10" id="cm-edit-rounds" value="${draft.groupRoundsCount}" class="input mono" style="width:72px;text-align:center;" />
                   </div>
                 ` : ''}
@@ -974,6 +982,10 @@
       document.getElementById('cm-m-grp').onclick = () => { draft.matchMode = 'group_round'; renderModal(); };
       const editRoundsIn = document.getElementById('cm-edit-rounds');
       if (editRoundsIn) editRoundsIn.oninput = (e) => { draft.groupRoundsCount = Math.max(1, Math.min(10, Number(e.target.value) || 1)); };
+      const layGrpBtn = document.getElementById('cm-lay-grp');
+      if (layGrpBtn) layGrpBtn.onclick = () => { draft.groupRoundLayout = 'groups'; renderModal(); };
+      const layGenBtn = document.getElementById('cm-lay-gen');
+      if (layGenBtn) layGenBtn.onclick = () => { draft.groupRoundLayout = 'general'; renderModal(); };
 
       document.getElementById('cm-s-res').onclick = () => { draft.scoringSystem = 'result'; renderModal(); };
       document.getElementById('cm-s-cum').onclick = () => { draft.scoringSystem = 'cumulative'; renderModal(); };
@@ -1091,11 +1103,13 @@
         if (isEdit) {
           updateTournament(existing.id, (t) => {
             const nextRounds = draft.groupRoundsCount || t.groupRoundsCount || 3;
+            const nextLayout = draft.matchMode === 'group_round' ? (draft.groupRoundLayout || t.groupRoundLayout || 'groups') : 'groups';
             const updated = {
               ...t,
               name: draft.name.trim(),
               matchMode: draft.matchMode,
               groupRoundsCount: nextRounds,
+              groupRoundLayout: nextLayout,
               metrics,
               scoring: {
                 system: draft.scoringSystem,
@@ -1106,18 +1120,17 @@
               },
               tiebreakers: draft.tiebreakers,
             };
-            // If groups were already drawn and no match has been saved yet, regenerate matches when mode or rounds changed
+            // If groups were already drawn and no match has been saved yet, regenerate groups/matches when layout, mode, or rounds changed
             if (
               t.groups.length > 0 &&
               !hasAnyResultSaved(t) &&
-              (t.matchMode !== draft.matchMode || (draft.matchMode === 'group_round' && t.groupRoundsCount !== nextRounds))
+              (t.matchMode !== draft.matchMode ||
+                (t.groupRoundLayout || 'groups') !== nextLayout ||
+                (draft.matchMode === 'group_round' && t.groupRoundsCount !== nextRounds))
             ) {
-              const newGroupMatches = [];
-              t.groups.forEach((g) => {
-                if (draft.matchMode === '1v1') newGroupMatches.push(...generateRoundRobin(g));
-                else newGroupMatches.push(...generateGroupRounds(g, nextRounds));
-              });
-              updated.groupMatches = newGroupMatches;
+              const redrawn = performDraw(updated);
+              updated.groups = redrawn.groups;
+              updated.groupMatches = redrawn.groupMatches;
               state.groupRoundView = {};
             }
             return updated;
@@ -1135,6 +1148,7 @@
           drawDone: false,
           matchMode: draft.matchMode,
           groupRoundsCount: 3,
+          groupRoundLayout: 'groups',
           metrics,
           scoring: {
             system: draft.scoringSystem,
@@ -1414,8 +1428,9 @@
 
   function renderOverviewTab(t) {
     const admin = isAdmin();
-    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount);
+    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount, t.groupRoundLayout);
     const isReg = t.stage === 'registration';
+    const layout = t.groupRoundLayout || 'groups';
 
     let flowHtml = '';
     if (!rules.isValid) {
@@ -1428,6 +1443,18 @@
         <div class="scheme-flow">
           <span class="scheme-node mono">${rules.n} inscritos</span>
           ${stages.map((s) => `<span class="scheme-arrow">→</span><span class="scheme-node highlight">${s}</span>`).join('')}
+        </div>
+      `;
+    } else if (rules.isGeneralTable) {
+      flowHtml = `
+        <div class="scheme-flow">
+          <span class="scheme-node mono">${rules.n} inscritos</span>
+          <span class="scheme-arrow">→</span>
+          <span class="scheme-node">Tabela geral · <span class="mono">${t.groupRoundsCount || 3} rodadas</span></span>
+          <span class="scheme-arrow">→</span>
+          <span class="scheme-node highlight">${rules.qualifiersCount} avançam · ${rules.startingPhaseName}</span>
+          <span class="scheme-arrow">→</span>
+          <span class="scheme-node">Final</span>
         </div>
       `;
     } else {
@@ -1475,9 +1502,15 @@
           ${admin && isReg ? `
             <div class="mt-4" style="display:grid;gap:12px;">
               ${rules.isValid && !rules.directKnockout && t.matchMode === 'group_round' ? `
-                <div class="flex items-center justify-between" style="padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);">
-                  <label for="reg-group-rounds" class="text-sm text-muted">Rodadas por grupo</label>
-                  <input type="number" min="1" max="10" id="reg-group-rounds" value="${t.groupRoundsCount || 3}" class="input mono" style="width:72px;text-align:center;padding:6px 8px;" />
+                <div style="padding:12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);display:grid;gap:10px;">
+                  <div class="segmented">
+                    <button type="button" class="seg-btn ${layout === 'groups' ? 'active' : ''}" id="reg-lay-grp">Em grupos</button>
+                    <button type="button" class="seg-btn ${layout === 'general' ? 'active' : ''}" id="reg-lay-gen">Tabela geral</button>
+                  </div>
+                  <div class="flex items-center justify-between">
+                    <label for="reg-group-rounds" class="text-sm text-muted">${layout === 'general' ? 'Rodadas' : 'Rodadas por grupo'}</label>
+                    <input type="number" min="1" max="10" id="reg-group-rounds" value="${t.groupRoundsCount || 3}" class="input mono" style="width:72px;text-align:center;padding:6px 8px;" />
+                  </div>
                 </div>
               ` : ''}
               <button class="btn btn-primary btn-full" id="btn-close-reg" ${!rules.isValid ? 'disabled' : ''}>
@@ -1501,11 +1534,11 @@
           <div class="meta-list">
             ${rules.isValid && !rules.directKnockout ? `
               <div class="meta-row">
-                <span>Vagas por grupo</span>
-                <span class="mono">${rules.guaranteedPerGroup}${rules.wildcardCount > 0 ? ` + ${rules.wildcardCount} melhor geral` : ''}</span>
+                <span>${rules.isGeneralTable ? 'Classificados' : 'Vagas por grupo'}</span>
+                <span class="mono">${rules.isGeneralTable ? `${rules.qualifiersCount} melhores` : `${rules.guaranteedPerGroup}${rules.wildcardCount > 0 ? ` + ${rules.wildcardCount} melhor geral` : ''}`}</span>
               </div>
               <div class="meta-row">
-                <span>Jogos na fase de grupos</span>
+                <span>${rules.isGeneralTable ? 'Rodadas' : 'Jogos na fase de grupos'}</span>
                 <span class="mono">${rules.totalGroupMatches}</span>
               </div>
             ` : ''}
@@ -1533,7 +1566,7 @@
 
   function renderDrawTab(t) {
     const admin = isAdmin();
-    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount);
+    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount, t.groupRoundLayout);
     const pMap = new Map(t.participants.map((p) => [p.id, p.name]));
 
     if (t.stage === 'registration') {
@@ -1604,7 +1637,7 @@
 
   function renderGroupsTab(t) {
     const admin = isAdmin();
-    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount);
+    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount, t.groupRoundLayout);
     if (t.stage === 'registration' || t.stage === 'draw') {
       return `<div class="empty-state"><p>Confirme o sorteio para iniciar.</p></div>`;
     }
@@ -1812,7 +1845,7 @@
   function renderTournamentDetail(t) {
     const admin = isAdmin();
     const st = getStatusInfo(t);
-    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount);
+    const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount, t.groupRoundLayout);
 
     let tabContent = '';
     if (state.activeTab === 'overview') tabContent = renderOverviewTab(t);
@@ -1839,7 +1872,7 @@
         <button class="tab-btn ${state.activeTab === 'overview' ? 'active' : ''}" data-tab="overview">Inscrições</button>
         <button class="tab-btn ${state.activeTab === 'draw' ? 'active' : ''}" data-tab="draw">Sorteio</button>
         ${!rules.directKnockout ? `
-          <button class="tab-btn ${state.activeTab === 'groups' ? 'active' : ''}" data-tab="groups">Grupos</button>
+          <button class="tab-btn ${state.activeTab === 'groups' ? 'active' : ''}" data-tab="groups">${rules.isGeneralTable ? 'Tabela Geral' : 'Grupos'}</button>
         ` : ''}
         <button class="tab-btn ${state.activeTab === 'knockout' ? 'active' : ''}" data-tab="knockout">Mata-Mata</button>
       </div>
@@ -1968,6 +2001,15 @@
       };
     });
 
+    const regLayGrp = document.getElementById('reg-lay-grp');
+    if (regLayGrp) {
+      regLayGrp.onclick = () => updateTournament(selected.id, (t) => ({ ...t, groupRoundLayout: 'groups' }));
+    }
+    const regLayGen = document.getElementById('reg-lay-gen');
+    if (regLayGen) {
+      regLayGen.onclick = () => updateTournament(selected.id, (t) => ({ ...t, groupRoundLayout: 'general' }));
+    }
+
     const regRoundsInput = document.getElementById('reg-group-rounds');
     if (regRoundsInput) {
       regRoundsInput.onchange = (e) => {
@@ -1995,7 +2037,7 @@
     const btnConfirmDraw = document.getElementById('btn-confirm-draw');
     if (btnConfirmDraw) {
       btnConfirmDraw.onclick = () => {
-        const rules = computeRules(selected.participants.length, selected.matchMode, selected.groupRoundsCount);
+        const rules = computeRules(selected.participants.length, selected.matchMode, selected.groupRoundsCount, selected.groupRoundLayout);
         const nextStage = rules.directKnockout ? 'knockout' : 'groups';
         updateTournament(selected.id, (t) => ({ ...t, stage: nextStage }));
         state.activeTab = nextStage;
