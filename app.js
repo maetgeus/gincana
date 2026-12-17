@@ -482,9 +482,10 @@
         });
       }
 
-      const matches = t.groupMatches.filter((m) => m.groupId === g.id && m.completed);
+      const matches = t.groupMatches.filter((m) => m.groupId === g.id);
       for (const m of matches) {
         if (t.matchMode === '1v1' && m.participantIds.length === 2) {
+          if (!m.completed) continue;
           const [pA, pB] = m.participantIds;
           const rA = rMap.get(pA), rB = rMap.get(pB);
           if (!rA || !rB) continue;
@@ -514,7 +515,10 @@
             rA.tablePoints += sA; rB.tablePoints += sB;
           }
         } else {
-          const totals = m.participantIds.map((pid) => ({
+          // Include scored participants even on partially saved rounds
+          const scoredIds = m.participantIds.filter((pid) => m.scores && m.scores[pid] !== undefined);
+          if (!scoredIds.length) continue;
+          const totals = scoredIds.map((pid) => ({
             pid,
             total: calculateMatchTotal(m.scores[pid], t.metrics),
           }));
@@ -530,15 +534,17 @@
             t.metrics.forEach((met) => {
               row.metricTotals[met.id] += Number(m.scores[pid]?.[met.id]) || 0;
             });
-            if (total === maxS && topCnt === 1) {
-              row.wins++;
-              if (t.scoring.system === 'result') row.tablePoints += t.scoring.winPoints;
-            } else if (total === maxS && topCnt > 1) {
-              row.draws++;
-              if (t.scoring.system === 'result') row.tablePoints += t.scoring.allowDraw ? t.scoring.drawPoints : t.scoring.winPoints;
-            } else {
-              row.losses++;
-              if (t.scoring.system === 'result') row.tablePoints += t.scoring.lossPoints;
+            if (m.completed) {
+              if (total === maxS && topCnt === 1) {
+                row.wins++;
+                if (t.scoring.system === 'result') row.tablePoints += t.scoring.winPoints;
+              } else if (total === maxS && topCnt > 1) {
+                row.draws++;
+                if (t.scoring.system === 'result') row.tablePoints += t.scoring.allowDraw ? t.scoring.drawPoints : t.scoring.winPoints;
+              } else {
+                row.losses++;
+                if (t.scoring.system === 'result') row.tablePoints += t.scoring.lossPoints;
+              }
             }
             if (t.scoring.system === 'cumulative') row.tablePoints += total;
           }
@@ -700,6 +706,14 @@
     if (!target || !target.participantAId || !target.participantBId) return t;
 
     target.scores = scores;
+    const bothScored = scores[target.participantAId] !== undefined && scores[target.participantBId] !== undefined;
+    if (!bothScored) {
+      target.completed = false;
+      target.winnerId = null;
+      target.decidedBy = null;
+      return { ...t, knockoutMatches: matches };
+    }
+
     target.completed = true;
     const { winnerId, decidedBy } = resolveKnockoutWinner(target, t);
     target.winnerId = winnerId;
@@ -734,7 +748,9 @@
   function isAdmin() { return state.role === 'admin'; }
   function getSelected() { return state.tournaments.find((t) => t.id === state.selectedId) || null; }
   function hasAnyResultSaved(t) {
-    return (t.groupMatches || []).some((m) => m.completed) || (t.knockoutMatches || []).some((m) => m.completed);
+    const hasGroup = (t.groupMatches || []).some((m) => m.completed || Object.keys(m.scores || {}).length > 0);
+    const hasKo = (t.knockoutMatches || []).some((m) => m.completed || Object.keys(m.scores || {}).length > 0);
+    return hasGroup || hasKo;
   }
 
   function updateTournament(id, fn) {
@@ -1191,12 +1207,18 @@
     function getNumeric() {
       const out = {};
       participants.forEach((p) => {
+        const hasAny = metrics.some((m) => String(localScores[p.id][m.id] ?? '').trim() !== '');
+        if (!hasAny) return;
         out[p.id] = {};
-        metrics.forEach((m) => { out[p.id][m.id] = Number(localScores[p.id][m.id]) || 0; });
+        metrics.forEach((m) => {
+          const raw = String(localScores[p.id][m.id] ?? '').trim();
+          out[p.id][m.id] = raw === '' ? 0 : (Number(raw) || 0);
+        });
       });
       return out;
     }
 
+    const initNum = getNumeric();
     root.innerHTML = `
       <div class="modal-backdrop">
         <div class="modal">
@@ -1207,24 +1229,27 @@
             </div>
             <button class="icon-btn" id="sm-close" aria-label="Fechar">${SVG.x}</button>
           </div>
-          <form id="sm-form">
+          <form id="sm-form" class="modal-form">
             <div class="modal-body">
-              ${participants.map((p) => `
-                <div class="panel" style="padding:14px;">
-                  <div class="flex justify-between items-center mb-3">
-                    <span class="font-semibold">${esc(p.name)}</span>
-                    <span class="pill pill-accent mono" id="sm-tot-${p.id}">${fmtNum(calculateMatchTotal(getNumeric()[p.id], metrics))}</span>
+              ${participants.map((p) => {
+                const hasVal = initNum[p.id] !== undefined;
+                return `
+                  <div class="panel" style="padding:14px;">
+                    <div class="flex justify-between items-center mb-3">
+                      <span class="font-semibold">${esc(p.name)}</span>
+                      <span class="pill ${hasVal ? 'pill-accent' : ''} mono" id="sm-tot-${p.id}">${hasVal ? fmtNum(calculateMatchTotal(initNum[p.id], metrics)) : '—'}</span>
+                    </div>
+                    <div class="${metrics.length > 1 ? 'grid-2' : ''}">
+                      ${metrics.map((m) => `
+                        <div class="field">
+                          <label>${esc(m.name)}</label>
+                          <input type="number" inputmode="decimal" step="any" class="input mono" data-pid="${p.id}" data-mid="${m.id}" value="${esc(localScores[p.id][m.id])}" placeholder="—" />
+                        </div>
+                      `).join('')}
+                    </div>
                   </div>
-                  <div class="${metrics.length > 1 ? 'grid-2' : ''}">
-                    ${metrics.map((m) => `
-                      <div class="field">
-                        <label>${esc(m.name)}</label>
-                        <input type="number" inputmode="decimal" step="any" required class="input mono" data-pid="${p.id}" data-mid="${m.id}" value="${esc(localScores[p.id][m.id])}" placeholder="0" />
-                      </div>
-                    `).join('')}
-                  </div>
-                </div>
-              `).join('')}
+                `;
+              }).join('')}
             </div>
             <div class="modal-footer">
               <button type="button" class="btn btn-ghost" id="sm-cancel">Cancelar</button>
@@ -1242,7 +1267,15 @@
         localScores[inp.dataset.pid][inp.dataset.mid] = inp.value;
         const num = getNumeric();
         const badge = document.getElementById(`sm-tot-${inp.dataset.pid}`);
-        if (badge) badge.textContent = fmtNum(calculateMatchTotal(num[inp.dataset.pid], metrics));
+        if (badge) {
+          if (num[inp.dataset.pid] !== undefined) {
+            badge.textContent = fmtNum(calculateMatchTotal(num[inp.dataset.pid], metrics));
+            badge.classList.add('pill-accent');
+          } else {
+            badge.textContent = '—';
+            badge.classList.remove('pill-accent');
+          }
+        }
       };
     });
 
@@ -1736,14 +1769,22 @@
                 <div class="round-matches-list">
                   ${visibleMatches.map((m) => {
                     const is1v1 = t.matchMode === '1v1' && m.participantIds.length === 2;
+                    const scoredCount = m.participantIds.filter((pid) => m.scores && m.scores[pid] !== undefined).length;
+                    const isPartial = !m.completed && scoredCount > 0;
+                    const statusLabel = m.completed
+                      ? 'Salvo'
+                      : isPartial
+                      ? `Parcial · ${scoredCount}/${m.participantIds.length}`
+                      : 'Pendente';
                     return `
                       <div class="match-card ${m.completed ? 'done' : ''}">
                         <div class="flex justify-between text-xs text-dim">
                           <span class="mono">Rodada ${m.roundNumber}</span>
-                          <span>${m.completed ? 'Salvo' : 'Pendente'}</span>
+                          <span ${isPartial ? 'style="color:var(--amber)"' : ''}>${statusLabel}</span>
                         </div>
                         ${m.participantIds.map((pid) => {
-                          const tot = m.completed ? calculateMatchTotal(m.scores[pid], t.metrics) : null;
+                          const hasScore = m.scores && m.scores[pid] !== undefined;
+                          const tot = hasScore ? calculateMatchTotal(m.scores[pid], t.metrics) : null;
                           let isWin = false;
                           if (is1v1 && m.completed) {
                             const other = m.participantIds.find((x) => x !== pid);
@@ -1758,7 +1799,7 @@
                         }).join('')}
                         ${admin && !koStarted ? `
                           <button class="btn btn-secondary btn-sm" data-edit-gm="${m.id}">
-                            ${SVG.edit} ${m.completed ? 'Editar' : 'Registrar'}
+                            ${SVG.edit} ${m.completed || isPartial ? 'Editar' : 'Registrar'}
                           </button>
                         ` : ''}
                       </div>
@@ -1797,8 +1838,8 @@
             ${rMatches.map((m) => {
               const pA = m.participantAId ? pMap.get(m.participantAId) : null;
               const pB = m.participantBId ? pMap.get(m.participantBId) : null;
-              const totA = m.completed && m.participantAId ? calculateMatchTotal(m.scores[m.participantAId], t.metrics) : null;
-              const totB = m.completed && m.participantBId ? calculateMatchTotal(m.scores[m.participantBId], t.metrics) : null;
+              const totA = m.participantAId && m.scores && m.scores[m.participantAId] !== undefined ? calculateMatchTotal(m.scores[m.participantAId], t.metrics) : null;
+              const totB = m.participantBId && m.scores && m.scores[m.participantBId] !== undefined ? calculateMatchTotal(m.scores[m.participantBId], t.metrics) : null;
               const canPlay = admin && m.participantAId && m.participantBId;
 
               return `
@@ -2106,10 +2147,11 @@
           selected.metrics,
           m.scores,
           (scores) => {
-            delete state.groupRoundView[m.groupId];
+            const allScored = m.participantIds.every((pid) => scores[pid] !== undefined);
+            if (allScored) delete state.groupRoundView[m.groupId];
             updateTournament(selected.id, (t) => ({
               ...t,
-              groupMatches: t.groupMatches.map((x) => (x.id === mid ? { ...x, scores, completed: true } : x)),
+              groupMatches: t.groupMatches.map((x) => (x.id === mid ? { ...x, scores, completed: allScored } : x)),
             }));
           }
         );

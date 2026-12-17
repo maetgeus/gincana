@@ -802,11 +802,23 @@ tr.qual-wildcard td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
 
 .modal-header h3 { font-size: 16px; font-weight: 700; }
 
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .modal-body {
   padding: 20px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  display: grid;
-  gap: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  -webkit-overflow-scrolling: touch;
 }
 
 .modal-footer {
@@ -815,6 +827,7 @@ tr.qual-wildcard td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 details.collapsible summary {
