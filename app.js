@@ -1986,10 +1986,7 @@
                       ${rows.map((r) => `
                         <tr class="row-clickable ${r.disqualified ? 'row-disqualified' : r.qualificationType === 'direct' ? 'qual-direct' : r.qualificationType === 'wildcard' ? 'qual-wildcard' : ''}" data-player-row="${r.participantId}">
                           <td class="mono text-muted">${r.rankInGroup}</td>
-                          <td class="font-semibold">
-                            <span class="player-name">${esc(r.participantName)}</span>
-                            ${r.disqualified ? `<span class="pill" style="margin-left:6px;">Desclassificado</span>` : ''}
-                          </td>
+                          <td class="font-semibold">${esc(r.participantName)}</td>
                           <td class="text-center mono">${r.played}</td>
                           ${t.scoring.system === 'result' ? `
                             <td class="text-center mono">${r.wins}</td>
