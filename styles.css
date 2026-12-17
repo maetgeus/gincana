@@ -605,6 +605,14 @@ tbody tr:last-child td { border-bottom: none; }
 
 tr.qual-direct td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 tr.qual-wildcard td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
+tr.row-clickable { cursor: pointer; transition: background 0.12s ease; }
+tr.row-clickable:hover td { background: var(--surface-2); }
+tr.row-disqualified td {
+  color: var(--text-dim) !important;
+  opacity: 0.55;
+}
+tr.row-disqualified td:first-child { box-shadow: none; }
+tr.row-disqualified .player-name { text-decoration: line-through; }
 
 .text-right { text-align: right; }
 .text-center { text-align: center; }

@@ -617,6 +617,7 @@
           totalMatchScore: 0, avgMatchScore: 0, scoreDiff: 0,
           metricTotals, metricAverages,
           rankInGroup: 1, qualified: false, qualificationType: null,
+          disqualified: Boolean(p.disqualified),
           drawSeed: p.drawSeed,
         });
       }
@@ -711,7 +712,8 @@
     const wcPool = [];
     if (rules.isValid && !rules.directKnockout) {
       for (const g of t.groups) {
-        (byGroup[g.id] || []).forEach((row, idx) => {
+        const eligible = (byGroup[g.id] || []).filter((row) => !row.disqualified);
+        eligible.forEach((row, idx) => {
           if (idx < rules.guaranteedPerGroup) {
             row.qualified = true;
             row.qualificationType = 'direct';
@@ -1401,6 +1403,134 @@
     };
   }
 
+  function openPlayerSummaryModal(t, row) {
+    const admin = isAdmin();
+    const canToggleDq = admin && t.stage !== 'knockout';
+    const root = document.getElementById('modal-root');
+
+    const playerMatches = t.groupMatches.filter(
+      (m) => m.groupId === row.groupId && m.participantIds.includes(row.participantId)
+    );
+
+    const statusPill = row.disqualified
+      ? '<span class="pill">Desclassificado</span>'
+      : row.qualified
+      ? '<span class="pill pill-accent">Classificado</span>'
+      : '<span class="pill">Fora da zona</span>';
+
+    root.innerHTML = `
+      <div class="modal-backdrop" id="ps-backdrop">
+        <div class="modal" style="max-width:460px;">
+          <div class="modal-header">
+            <div class="flex items-center gap-2">
+              <h3>${esc(row.participantName)}</h3>
+              ${statusPill}
+            </div>
+            <button class="icon-btn" id="ps-close" aria-label="Fechar">${SVG.x}</button>
+          </div>
+          <div class="modal-body">
+            <div class="grid-3">
+              <div class="panel" style="padding:12px;">
+                <div class="text-xs text-muted">Posição</div>
+                <div class="mono font-semibold" style="font-size:20px;margin-top:2px;">${row.rankInGroup}º</div>
+              </div>
+              <div class="panel" style="padding:12px;">
+                <div class="text-xs text-muted">${t.scoring.system === 'cumulative' ? 'Total' : 'Pontos'}</div>
+                <div class="mono font-semibold" style="font-size:20px;margin-top:2px;color:var(--accent)">${fmtNum(row.tablePoints)}</div>
+              </div>
+              <div class="panel" style="padding:12px;">
+                <div class="text-xs text-muted">Média</div>
+                <div class="mono font-semibold" style="font-size:20px;margin-top:2px;">${row.avgTablePoints.toFixed(1)}</div>
+              </div>
+            </div>
+
+            <div class="meta-list" style="margin-top:0;">
+              <div class="meta-row">
+                <span>Jogos</span>
+                <span class="mono">${row.played}</span>
+              </div>
+              ${t.metrics.map((m) => `
+                <div class="meta-row">
+                  <span>${esc(m.name)}</span>
+                  <span class="mono">${fmtNum(row.metricTotals[m.id] || 0)}</span>
+                </div>
+              `).join('')}
+              <div class="meta-row">
+                <span>Saldo</span>
+                <span class="mono">${row.scoreDiff > 0 ? '+' : ''}${fmtNum(row.scoreDiff)}</span>
+              </div>
+            </div>
+
+            ${playerMatches.length ? `
+              <div>
+                <div class="text-xs text-muted font-semibold mb-3">Por rodada</div>
+                <div class="row-list">
+                  ${playerMatches.map((m) => {
+                    const sc = m.scores?.[row.participantId];
+                    const has = sc !== undefined;
+                    const tot = has ? calculateMatchTotal(sc, t.metrics) : null;
+                    const breakdown = has && t.metrics.length > 1
+                      ? t.metrics.map((met) => `${met.name}: ${fmtNum(sc[met.id] || 0)}`).join(' · ')
+                      : '';
+                    return `
+                      <div class="row-item">
+                        <div>
+                          <div class="font-semibold">Rodada ${m.roundNumber}</div>
+                          ${breakdown ? `<div class="text-xs text-dim mono">${esc(breakdown)}</div>` : ''}
+                        </div>
+                        <span class="mono font-semibold">${tot !== null ? fmtNum(tot) : '—'}</span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+          <div class="modal-footer" style="justify-content:space-between;">
+            ${canToggleDq ? `
+              <button type="button" class="btn ${row.disqualified ? 'btn-secondary' : 'btn-danger'}" id="ps-toggle-dq">
+                ${row.disqualified ? 'Reintegrar' : 'Desclassificar'}
+              </button>
+            ` : '<span></span>'}
+            <button type="button" class="btn btn-ghost" id="ps-done">Fechar</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('ps-close').onclick = closeModal;
+    document.getElementById('ps-done').onclick = closeModal;
+    document.getElementById('ps-backdrop').onclick = (e) => {
+      if (e.target.id === 'ps-backdrop') closeModal();
+    };
+
+    const btnDq = document.getElementById('ps-toggle-dq');
+    if (btnDq) {
+      btnDq.onclick = async () => {
+        const nextDq = !row.disqualified;
+        btnDq.disabled = true;
+        await updateTournament(
+          t.id,
+          (cup) => {
+            const nextParticipants = cup.participants.map((p) =>
+              p.id === row.participantId ? { ...p, disqualified: nextDq } : p
+            );
+            return {
+              ...cup,
+              participants: nextParticipants,
+              groupMatches: cup.groupMatches.map((m) => ({
+                ...m,
+                completed: isMatchCompleted(m, nextParticipants),
+              })),
+            };
+          },
+          true
+        );
+        closeModal();
+      };
+    }
+  }
+
   function openConfirmModal(title, message, confirmLabel, onConfirm) {
     const root = document.getElementById('modal-root');
     root.innerHTML = `
@@ -1782,6 +1912,13 @@
     `;
   }
 
+  function isMatchCompleted(m, participants) {
+    const dqSet = new Set(participants.filter((p) => p.disqualified).map((p) => p.id));
+    const activeIds = m.participantIds.filter((pid) => !dqSet.has(pid));
+    if (!activeIds.length) return true;
+    return activeIds.every((pid) => m.scores && m.scores[pid] !== undefined);
+  }
+
   function renderGroupsTab(t) {
     const admin = isAdmin();
     const rules = computeRules(t.participants.length, t.matchMode, t.groupRoundsCount, t.groupRoundLayout);
@@ -1792,7 +1929,7 @@
     const { byGroup } = computeGroupStandings(t);
     const pMap = new Map(t.participants.map((p) => [p.id, p.name]));
     const total = t.groupMatches.length;
-    const done = t.groupMatches.filter((m) => m.completed).length;
+    const done = t.groupMatches.filter((m) => m.completed || isMatchCompleted(m, t.participants)).length;
     const rem = total - done;
     const allDone = total > 0 && rem === 0;
     const koStarted = t.stage === 'knockout';
@@ -1847,9 +1984,12 @@
                     </thead>
                     <tbody>
                       ${rows.map((r) => `
-                        <tr class="${r.qualificationType === 'direct' ? 'qual-direct' : r.qualificationType === 'wildcard' ? 'qual-wildcard' : ''}">
+                        <tr class="row-clickable ${r.disqualified ? 'row-disqualified' : r.qualificationType === 'direct' ? 'qual-direct' : r.qualificationType === 'wildcard' ? 'qual-wildcard' : ''}" data-player-row="${r.participantId}">
                           <td class="mono text-muted">${r.rankInGroup}</td>
-                          <td class="font-semibold">${esc(r.participantName)}</td>
+                          <td class="font-semibold">
+                            <span class="player-name">${esc(r.participantName)}</span>
+                            ${r.disqualified ? `<span class="pill" style="margin-left:6px;">Desclassificado</span>` : ''}
+                          </td>
                           <td class="text-center mono">${r.played}</td>
                           ${t.scoring.system === 'result' ? `
                             <td class="text-center mono">${r.wins}</td>
@@ -2239,6 +2379,16 @@
 
     const pMap = new Map(selected.participants.map((p) => [p.id, p.name]));
 
+    // Click player row in standings to view summary / disqualify
+    app.querySelectorAll('[data-player-row]').forEach((tr) => {
+      tr.onclick = () => {
+        const pid = tr.dataset.playerRow;
+        const { allRows } = computeGroupStandings(selected);
+        const row = allRows.find((r) => r.participantId === pid);
+        if (row) openPlayerSummaryModal(selected, row);
+      };
+    });
+
     // Round navigation per group
     app.querySelectorAll('[data-g-round]').forEach((btn) => {
       btn.onclick = () => {
@@ -2298,7 +2448,7 @@
           selected.metrics,
           m.scores,
           (scores) => {
-            const allScored = m.participantIds.every((pid) => scores[pid] !== undefined);
+            const allScored = isMatchCompleted({ ...m, scores }, selected.participants);
             if (allScored) delete state.groupRoundView[m.groupId];
             return updateTournament(
               selected.id,
