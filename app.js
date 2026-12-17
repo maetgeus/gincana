@@ -125,6 +125,7 @@
     pendingSlug: getSlugFromUrl(),
     activeTab: 'overview',
     groupRoundView: {},
+    koDraw: null, // interactive Champions League pot draw state
   };
 
   function syncSelectionFromSlug(replaceUrl = true) {
@@ -737,33 +738,19 @@
     return { byGroup, allRows, qualifiedOrdered: [] };
   }
 
-  function generateKnockoutFromGroups(t) {
+  function getKnockoutPots(t) {
     const { qualifiedOrdered } = computeGroupStandings(t);
     const k = qualifiedOrdered.length;
-    if (k < 2) return [];
+    const half = Math.floor(k / 2);
+    return {
+      pot1: qualifiedOrdered.slice(0, half),
+      pot2: qualifiedOrdered.slice(half, half * 2),
+      total: half * 2,
+    };
+  }
 
-    const seedOrder = buildBracketSeedOrder(k);
-    const pairs = [];
-    for (let i = 0; i < seedOrder.length; i += 2) {
-      pairs.push([qualifiedOrdered[seedOrder[i]], qualifiedOrdered[seedOrder[i + 1]]]);
-    }
-
-    if (t.groups.length > 1) {
-      for (let i = 0; i < pairs.length; i++) {
-        if (pairs[i][0].groupId === pairs[i][1].groupId) {
-          for (let j = 0; j < pairs.length; j++) {
-            if (i === j) continue;
-            if (pairs[i][0].groupId !== pairs[j][1].groupId && pairs[j][0].groupId !== pairs[i][1].groupId) {
-              const tmp = pairs[i][1];
-              pairs[i][1] = pairs[j][1];
-              pairs[j][1] = tmp;
-              break;
-            }
-          }
-        }
-      }
-    }
-
+  function buildKnockoutFromPairs(pairs, t) {
+    const k = pairs.length * 2;
     const totalRounds = Math.log2(k);
     const matches = [];
     pairs.forEach(([a, b], idx) => {
@@ -799,6 +786,92 @@
       }
     }
     return matches;
+  }
+
+  function startInteractiveKoDraw(t) {
+    const { pot1, pot2 } = getKnockoutPots(t);
+    if (pot1.length === 0 || pot2.length === 0) return;
+    if (pot1.length === 1 && pot2.length === 1) {
+      // Final only (K=2): no pot draw needed
+      const matches = buildKnockoutFromPairs([[pot1[0], pot2[0]]], t);
+      updateTournament(t.id, (cup) => ({ ...cup, knockoutMatches: matches, stage: 'knockout', championId: null }), true);
+      state.activeTab = 'knockout';
+      render();
+      return;
+    }
+
+    state.koDraw = {
+      cupId: t.id,
+      pot1Remaining: [...pot1],
+      pot2Remaining: [...pot2],
+      slots: Array.from({ length: pot1.length }, () => ({ a: null, b: null })),
+      currentSlot: 0,
+      nextPot: 1, // 1 or 2
+      isSpinning: false,
+      lastRevealed: null, // { name, pot, slotIndex }
+      done: false,
+    };
+    state.activeTab = 'knockout';
+    render();
+  }
+
+  function drawNextKoBall(t) {
+    const d = state.koDraw;
+    if (!d || d.cupId !== t.id || d.isSpinning || d.done) return;
+
+    d.isSpinning = true;
+    d.lastRevealed = null;
+    render();
+
+    setTimeout(() => {
+      if (!state.koDraw || state.koDraw.cupId !== t.id) return;
+      const cur = state.koDraw;
+      if (cur.nextPot === 1) {
+        const idx = Math.floor(Math.random() * cur.pot1Remaining.length);
+        const picked = cur.pot1Remaining.splice(idx, 1)[0];
+        cur.slots[cur.currentSlot].a = picked;
+        cur.lastRevealed = { name: picked.participantName, pot: 1, slotIndex: cur.currentSlot };
+        cur.nextPot = 2;
+      } else {
+        const opponentA = cur.slots[cur.currentSlot].a;
+        let candidates = cur.pot2Remaining;
+        // Avoid same-group rematch in round 1 when possible
+        if (t.groups.length > 1 && opponentA) {
+          const diffGroup = candidates.filter((c) => c.groupId !== opponentA.groupId);
+          if (diffGroup.length > 0) candidates = diffGroup;
+        }
+        const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+        const remIdx = cur.pot2Remaining.findIndex((x) => x.participantId === chosen.participantId);
+        cur.pot2Remaining.splice(remIdx, 1);
+        cur.slots[cur.currentSlot].b = chosen;
+        cur.lastRevealed = { name: chosen.participantName, pot: 2, slotIndex: cur.currentSlot };
+        cur.currentSlot += 1;
+        cur.nextPot = 1;
+        if (cur.currentSlot >= cur.slots.length) {
+          cur.done = true;
+        }
+      }
+      cur.isSpinning = false;
+      render();
+    }, 1050);
+  }
+
+  function confirmKoDraw(t) {
+    const d = state.koDraw;
+    if (!d || d.cupId !== t.id || !d.done) return;
+    const pairs = d.slots.map((s) => [s.a, s.b]);
+    const matches = buildKnockoutFromPairs(pairs, t);
+    state.koDraw = null;
+    updateTournament(
+      t.id,
+      (cup) => ({
+        ...cup,
+        knockoutMatches: matches,
+        stage: 'knockout',
+        championId: null,
+      }),
+      true
+    );
   }
 
   function resolveKnockoutWinner(match, t) {
@@ -1942,7 +2015,7 @@
         </div>
         ${admin ? `
           <button class="btn ${allDone && !koStarted ? 'btn-primary' : 'btn-secondary'}" id="btn-gen-ko" ${!allDone || koStarted ? 'disabled' : ''}>
-            ${koStarted ? 'Mata-Mata gerado' : allDone ? 'Gerar Mata-Mata' : `Faltam ${rem}`}
+            ${koStarted ? 'Mata-Mata gerado' : allDone ? 'Ir para sorteio do Mata-Mata' : `Faltam ${rem}`}
           </button>
         ` : ''}
       </div>
@@ -2067,18 +2140,166 @@
 
   function renderKnockoutTab(t) {
     const admin = isAdmin();
-    const isPreview = t.stage !== 'knockout';
-    const matchesToRender = isPreview
-      ? (t.groups.length > 0 ? generateKnockoutFromGroups(t) : [])
-      : t.knockoutMatches;
 
+    // 1) Interactive Champions League Pot Draw in progress
+    if (t.stage !== 'knockout' && state.koDraw && state.koDraw.cupId === t.id) {
+      const d = state.koDraw;
+      const phaseTitle = getPhaseName(d.slots.length * 2);
+      return `
+        <div class="page-head">
+          <div class="flex items-center gap-3">
+            <h3 class="font-semibold" style="font-size:18px;">Sorteio · ${phaseTitle}</h3>
+            <span class="pill pill-accent">Pote 1 × Pote 2</span>
+          </div>
+          <div class="flex gap-2">
+            <button class="btn btn-secondary btn-sm" id="btn-ko-restart" ${d.isSpinning ? 'disabled' : ''}>${SVG.rotate} Recomeçar</button>
+            <button class="btn btn-ghost btn-sm" id="btn-ko-cancel" ${d.isSpinning ? 'disabled' : ''}>Cancelar</button>
+          </div>
+        </div>
+
+        <div class="pots-grid mb-4">
+          <div class="pot-card ${!d.done && d.nextPot === 1 ? 'active-pot' : ''}">
+            <div class="flex justify-between items-center">
+              <span class="font-semibold">Pote 1</span>
+              <span class="mono text-xs text-muted">${d.pot1Remaining.length} restante(s)</span>
+            </div>
+            <div class="pot-bowl">
+              ${d.pot1Remaining.length === 0
+                ? '<span class="text-xs text-dim">Vazio</span>'
+                : d.pot1Remaining.map((_, i) => `<div class="draw-ball pot1 ${d.isSpinning && d.nextPot === 1 ? 'shaking' : ''}">${i + 1}</div>`).join('')}
+            </div>
+            <div class="flex flex-wrap gap-2">
+              ${d.pot1Remaining.map((r) => `<span class="pill pill-accent">${esc(r.participantName)}</span>`).join('')}
+            </div>
+          </div>
+
+          <div class="pot-card ${!d.done && d.nextPot === 2 ? 'active-pot' : ''}">
+            <div class="flex justify-between items-center">
+              <span class="font-semibold">Pote 2</span>
+              <span class="mono text-xs text-muted">${d.pot2Remaining.length} restante(s)</span>
+            </div>
+            <div class="pot-bowl">
+              ${d.pot2Remaining.length === 0
+                ? '<span class="text-xs text-dim">Vazio</span>'
+                : d.pot2Remaining.map((_, i) => `<div class="draw-ball ${d.isSpinning && d.nextPot === 2 ? 'shaking' : ''}">${i + 1}</div>`).join('')}
+            </div>
+            <div class="flex flex-wrap gap-2">
+              ${d.pot2Remaining.map((r) => `<span class="pill">${esc(r.participantName)}</span>`).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="reveal-stage mb-4">
+          ${d.isSpinning ? `
+            <div class="reveal-ball-big spinning">?</div>
+            <div class="text-sm text-muted">Misturando bolinhas do Pote ${d.nextPot}...</div>
+          ` : d.lastRevealed ? `
+            <div class="text-xs text-muted">Pote ${d.lastRevealed.pot} · Jogo ${d.lastRevealed.slotIndex + 1}</div>
+            <div class="reveal-name">${esc(d.lastRevealed.name)}</div>
+          ` : `
+            <div class="text-sm text-muted">Clique abaixo para sortear a primeira bolinha do Pote 1.</div>
+          `}
+
+          <div class="flex gap-2 mt-3">
+            ${!d.done ? `
+              <button class="btn btn-primary" id="btn-ko-next-ball" ${d.isSpinning ? 'disabled' : ''}>
+                ${SVG.shuffle} ${d.isSpinning ? 'Sorteando...' : `Sortear bolinha do Pote ${d.nextPot}`}
+              </button>
+            ` : `
+              <button class="btn btn-primary" id="btn-ko-confirm">
+                ${SVG.check} Confirmar Chaveamento
+              </button>
+            `}
+          </div>
+        </div>
+
+        <div class="draw-slots-grid">
+          ${d.slots.map((s, idx) => `
+            <div class="match-card ${s.a && s.b ? 'done' : ''}">
+              <div class="text-xs text-dim mono">${phaseTitle} · Jogo ${idx + 1}</div>
+              <div class="match-player ${s.a ? 'win' : ''}">
+                <span>${s.a ? esc(s.a.participantName) : '<span class="text-dim">Pote 1...</span>'}</span>
+                <span class="mono text-xs">${s.a ? `${s.a.rankInGroup}º` : '—'}</span>
+              </div>
+              <div class="match-player ${s.b ? '' : ''}">
+                <span>${s.b ? esc(s.b.participantName) : '<span class="text-dim">Pote 2...</span>'}</span>
+                <span class="mono text-xs">${s.b ? `${s.b.rankInGroup}º` : '—'}</span>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    // 2) Before Knockout starts: show Pote 1 and Pote 2 live from standings
+    if (t.stage !== 'knockout') {
+      if (t.groups.length === 0) {
+        return `<div class="empty-state"><p>Mata-Mata ainda não iniciado.</p></div>`;
+      }
+      const { pot1, pot2 } = getKnockoutPots(t);
+      if (!pot1.length) {
+        return `<div class="empty-state"><p>Mata-Mata ainda não iniciado.</p></div>`;
+      }
+      const totalG = t.groupMatches.length;
+      const doneG = t.groupMatches.filter((m) => m.completed || isMatchCompleted(m, t.participants)).length;
+      const allGroupDone = totalG > 0 && doneG === totalG;
+
+      return `
+        <div class="page-head">
+          <div class="flex items-center gap-3">
+            <h3 class="font-semibold" style="font-size:18px;">Potes do Sorteio</h3>
+            <span class="pill ${allGroupDone ? 'pill-accent' : 'pill-amber'}">${allGroupDone ? 'Pronto para sortear' : 'Classificação parcial'}</span>
+          </div>
+          ${admin ? `
+            <button class="btn ${allGroupDone ? 'btn-primary' : 'btn-secondary'}" id="btn-start-ko-draw" ${!allGroupDone ? 'disabled' : ''}>
+              ${SVG.shuffle} ${allGroupDone ? 'Sortear Mata-Mata' : `Faltam ${totalG - doneG}`}
+            </button>
+          ` : ''}
+        </div>
+
+        <div class="pots-grid">
+          <div class="pot-card">
+            <div class="flex justify-between items-center">
+              <span class="font-semibold">Pote 1</span>
+              <span class="pill pill-accent mono">1º – ${pot1.length}º</span>
+            </div>
+            <ul class="row-list">
+              ${pot1.map((r, i) => `
+                <li class="row-item">
+                  <span><span class="mono text-dim" style="margin-right:8px;">${i + 1}</span>${esc(r.participantName)}</span>
+                  <span class="mono text-xs text-muted">${fmtNum(r.tablePoints)}</span>
+                </li>
+              `).join('')}
+            </ul>
+          </div>
+
+          <div class="pot-card">
+            <div class="flex justify-between items-center">
+              <span class="font-semibold">Pote 2</span>
+              <span class="pill mono">${pot1.length + 1}º – ${pot1.length + pot2.length}º</span>
+            </div>
+            <ul class="row-list">
+              ${pot2.map((r, i) => `
+                <li class="row-item">
+                  <span><span class="mono text-dim" style="margin-right:8px;">${pot1.length + i + 1}</span>${esc(r.participantName)}</span>
+                  <span class="mono text-xs text-muted">${fmtNum(r.tablePoints)}</span>
+                </li>
+              `).join('')}
+            </ul>
+          </div>
+        </div>
+      `;
+    }
+
+    // 3) Live Knockout Bracket
+    const matchesToRender = t.knockoutMatches;
     if (!matchesToRender.length) {
       return `<div class="empty-state"><p>Mata-Mata ainda não iniciado.</p></div>`;
     }
 
     const pMap = new Map(t.participants.map((p) => [p.id, p.name]));
     const maxR = Math.max(...matchesToRender.map((m) => m.roundIndex));
-    const champName = !isPreview && t.championId ? pMap.get(t.championId) : null;
+    const champName = t.championId ? pMap.get(t.championId) : null;
 
     const roundsHtml = Array.from({ length: maxR + 1 }, (_, r) => {
       const rMatches = matchesToRender.filter((m) => m.roundIndex === r).sort((a, b) => a.matchIndex - b.matchIndex);
@@ -2094,9 +2315,9 @@
             ${rMatches.map((m) => {
               const pA = m.participantAId ? pMap.get(m.participantAId) : null;
               const pB = m.participantBId ? pMap.get(m.participantBId) : null;
-              const totA = !isPreview && m.participantAId && m.scores && m.scores[m.participantAId] !== undefined ? calculateMatchTotal(m.scores[m.participantAId], t.metrics) : null;
-              const totB = !isPreview && m.participantBId && m.scores && m.scores[m.participantBId] !== undefined ? calculateMatchTotal(m.scores[m.participantBId], t.metrics) : null;
-              const canPlay = !isPreview && admin && m.participantAId && m.participantBId;
+              const totA = m.participantAId && m.scores && m.scores[m.participantAId] !== undefined ? calculateMatchTotal(m.scores[m.participantAId], t.metrics) : null;
+              const totB = m.participantBId && m.scores && m.scores[m.participantBId] !== undefined ? calculateMatchTotal(m.scores[m.participantBId], t.metrics) : null;
+              const canPlay = admin && m.participantAId && m.participantBId;
 
               return `
                 <div class="match-card ${m.completed ? 'done' : ''}">
@@ -2129,12 +2350,6 @@
     }).join('');
 
     return `
-      ${isPreview ? `
-        <div class="page-head">
-          <span class="pill pill-amber">Prévia · conforme classificação atual</span>
-        </div>
-      ` : ''}
-
       ${champName ? `
         <div class="champion-box">
           <div>
@@ -2462,16 +2677,32 @@
 
     const btnGenKo = document.getElementById('btn-gen-ko');
     if (btnGenKo) {
-      btnGenKo.onclick = () => {
-        updateTournament(selected.id, (t) => ({
-          ...t,
-          knockoutMatches: generateKnockoutFromGroups(t),
-          stage: 'knockout',
-          championId: null,
-        }));
-        state.activeTab = 'knockout';
-        render();
-      };
+      btnGenKo.onclick = () => startInteractiveKoDraw(selected);
+    }
+
+    const btnStartKoDraw = document.getElementById('btn-start-ko-draw');
+    if (btnStartKoDraw) {
+      btnStartKoDraw.onclick = () => startInteractiveKoDraw(selected);
+    }
+
+    const btnKoNext = document.getElementById('btn-ko-next-ball');
+    if (btnKoNext) {
+      btnKoNext.onclick = () => drawNextKoBall(selected);
+    }
+
+    const btnKoConfirm = document.getElementById('btn-ko-confirm');
+    if (btnKoConfirm) {
+      btnKoConfirm.onclick = () => confirmKoDraw(selected);
+    }
+
+    const btnKoRestart = document.getElementById('btn-ko-restart');
+    if (btnKoRestart) {
+      btnKoRestart.onclick = () => startInteractiveKoDraw(selected);
+    }
+
+    const btnKoCancel = document.getElementById('btn-ko-cancel');
+    if (btnKoCancel) {
+      btnKoCancel.onclick = () => { state.koDraw = null; render(); };
     }
 
     app.querySelectorAll('[data-edit-km]').forEach((btn) => {
