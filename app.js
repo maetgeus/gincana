@@ -713,12 +713,16 @@
     const totalRounds = Math.log2(k);
     const matches = [];
     pairs.forEach(([a, b], idx) => {
+      const labelA = t.groups.length === 1 ? `${a.rankInGroup}º` : `${a.rankInGroup}º ${a.groupName}`;
+      const labelB = t.groups.length === 1 ? `${b.rankInGroup}º` : `${b.rankInGroup}º ${b.groupName}`;
       matches.push({
         id: genId('km'),
         roundIndex: 0,
         matchIndex: idx,
         participantAId: a.participantId,
         participantBId: b.participantId,
+        seedLabelA: labelA,
+        seedLabelB: labelB,
         scores: {},
         winnerId: null,
         completed: false,
@@ -853,43 +857,6 @@
     if (t.stage === 'draw') return { label: 'Sorteio', cls: 'pill-amber' };
     return { label: 'Inscrições', cls: '' };
   }
-
-  // --- Backup ---
-  function exportBackup() {
-    const payload = { version: 2, exportedAt: new Date().toISOString(), tournaments: state.tournaments };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `gincana-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showToast('Backup exportado');
-  }
-
-  document.getElementById('import-file-input').addEventListener('change', (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result || ''));
-        const list = Array.isArray(parsed) ? parsed : parsed?.tournaments;
-        if (!Array.isArray(list)) throw new Error('Arquivo inválido');
-        state.tournaments = list;
-        state.selectedId = null;
-        saveTournaments();
-        render();
-        showToast(`${list.length} gincana(s) importada(s)`);
-      } catch (err) {
-        showToast(err.message || 'Erro ao importar', true);
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-  });
 
   // --- Modals ---
   function closeModal() {
@@ -1496,8 +1463,6 @@
           <div class="topbar-right">
             <span class="pill ${admin ? 'pill-accent' : ''}">${admin ? 'Administrador' : 'Participante'}</span>
             ${admin ? `
-              <button class="btn btn-secondary btn-sm" id="btn-export">${SVG.download} Exportar</button>
-              <button class="btn btn-secondary btn-sm" id="btn-import">${SVG.upload} Importar</button>
               <button class="btn btn-primary btn-sm" id="btn-new-cup">${SVG.plus} Nova gincana</button>
             ` : ''}
             <button class="btn btn-ghost btn-sm" id="btn-switch-role">Sair</button>
@@ -1906,16 +1871,21 @@
 
   function renderKnockoutTab(t) {
     const admin = isAdmin();
-    if (t.stage !== 'knockout' || !t.knockoutMatches.length) {
+    const isPreview = t.stage !== 'knockout';
+    const matchesToRender = isPreview
+      ? (t.groups.length > 0 ? generateKnockoutFromGroups(t) : [])
+      : t.knockoutMatches;
+
+    if (!matchesToRender.length) {
       return `<div class="empty-state"><p>Mata-Mata ainda não iniciado.</p></div>`;
     }
 
     const pMap = new Map(t.participants.map((p) => [p.id, p.name]));
-    const maxR = Math.max(...t.knockoutMatches.map((m) => m.roundIndex));
-    const champName = t.championId ? pMap.get(t.championId) : null;
+    const maxR = Math.max(...matchesToRender.map((m) => m.roundIndex));
+    const champName = !isPreview && t.championId ? pMap.get(t.championId) : null;
 
     const roundsHtml = Array.from({ length: maxR + 1 }, (_, r) => {
-      const rMatches = t.knockoutMatches.filter((m) => m.roundIndex === r).sort((a, b) => a.matchIndex - b.matchIndex);
+      const rMatches = matchesToRender.filter((m) => m.roundIndex === r).sort((a, b) => a.matchIndex - b.matchIndex);
       const title = getPhaseName(rMatches.length * 2);
 
       return `
@@ -1928,19 +1898,25 @@
             ${rMatches.map((m) => {
               const pA = m.participantAId ? pMap.get(m.participantAId) : null;
               const pB = m.participantBId ? pMap.get(m.participantBId) : null;
-              const totA = m.participantAId && m.scores && m.scores[m.participantAId] !== undefined ? calculateMatchTotal(m.scores[m.participantAId], t.metrics) : null;
-              const totB = m.participantBId && m.scores && m.scores[m.participantBId] !== undefined ? calculateMatchTotal(m.scores[m.participantBId], t.metrics) : null;
-              const canPlay = admin && m.participantAId && m.participantBId;
+              const totA = !isPreview && m.participantAId && m.scores && m.scores[m.participantAId] !== undefined ? calculateMatchTotal(m.scores[m.participantAId], t.metrics) : null;
+              const totB = !isPreview && m.participantBId && m.scores && m.scores[m.participantBId] !== undefined ? calculateMatchTotal(m.scores[m.participantBId], t.metrics) : null;
+              const canPlay = !isPreview && admin && m.participantAId && m.participantBId;
 
               return `
                 <div class="match-card ${m.completed ? 'done' : ''}">
                   ${m.decidedBy ? `<div class="text-xs text-muted">${esc(m.decidedBy)}</div>` : ''}
                   <div class="match-player ${m.winnerId && m.winnerId === m.participantAId ? 'win' : ''}">
-                    <span>${pA ? esc(pA) : '<span class="text-dim">A definir</span>'}</span>
+                    <span>
+                      ${m.seedLabelA ? `<span class="mono text-dim text-xs" style="margin-right:6px;">${esc(m.seedLabelA)}</span>` : ''}
+                      ${pA ? esc(pA) : '<span class="text-dim">A definir</span>'}
+                    </span>
                     <span class="mono">${totA !== null ? fmtNum(totA) : '—'}</span>
                   </div>
                   <div class="match-player ${m.winnerId && m.winnerId === m.participantBId ? 'win' : ''}">
-                    <span>${pB ? esc(pB) : '<span class="text-dim">A definir</span>'}</span>
+                    <span>
+                      ${m.seedLabelB ? `<span class="mono text-dim text-xs" style="margin-right:6px;">${esc(m.seedLabelB)}</span>` : ''}
+                      ${pB ? esc(pB) : '<span class="text-dim">A definir</span>'}
+                    </span>
                     <span class="mono">${totB !== null ? fmtNum(totB) : '—'}</span>
                   </div>
                   ${canPlay ? `
@@ -1957,6 +1933,12 @@
     }).join('');
 
     return `
+      ${isPreview ? `
+        <div class="page-head">
+          <span class="pill pill-amber">Prévia · conforme classificação atual</span>
+        </div>
+      ` : ''}
+
       ${champName ? `
         <div class="champion-box">
           <div>
@@ -2042,10 +2024,6 @@
       render();
     };
 
-    const btnExp = document.getElementById('btn-export');
-    if (btnExp) btnExp.onclick = exportBackup;
-    const btnImp = document.getElementById('btn-import');
-    if (btnImp) btnImp.onclick = () => document.getElementById('import-file-input').click();
     const btnNew = document.getElementById('btn-new-cup');
     if (btnNew) btnNew.onclick = () => openCreateModal();
     const btnEmptyNew = document.getElementById('btn-empty-new');
