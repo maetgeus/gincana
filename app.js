@@ -34,7 +34,58 @@
     grip: '<svg class="icon" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg>',
     left: '<svg class="icon" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>',
     right: '<svg class="icon" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>',
+    link: '<svg class="icon" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
   };
+
+  function slugify(str) {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'gincana';
+  }
+
+  // Base path detection (e.g. "/gincana/" on GitHub Pages, "/" on localhost)
+  const BASE_PATH = (() => {
+    const p = window.location.pathname;
+    if (p.endsWith('/index.html')) return p.slice(0, -10);
+    const segs = p.split('/').filter(Boolean);
+    if (window.location.hostname.endsWith('github.io') && segs.length >= 1) {
+      return '/' + segs[0] + '/';
+    }
+    return '/';
+  })();
+
+  function getSlugFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const pParam = params.get('p');
+    if (pParam) return slugify(decodeURIComponent(pParam));
+
+    const path = window.location.pathname;
+    if (path.startsWith(BASE_PATH)) {
+      const rest = path.slice(BASE_PATH.length).replace(/^\/+|\/+$/g, '');
+      if (rest && rest !== 'index.html') return slugify(decodeURIComponent(rest));
+    }
+    if (window.location.hash && window.location.hash.length > 1) {
+      return slugify(decodeURIComponent(window.location.hash.slice(1)));
+    }
+    return null;
+  }
+
+  function updateBrowserUrl(cup, replace = false) {
+    if (window.location.protocol === 'file:') return;
+    const targetUrl = cup ? BASE_PATH + slugify(cup.name) : BASE_PATH;
+    if (window.location.pathname + window.location.search !== targetUrl) {
+      if (replace) window.history.replaceState(null, '', targetUrl);
+      else window.history.pushState(null, '', targetUrl);
+    }
+  }
+
+  function getCupShareUrl(cup) {
+    if (window.location.protocol === 'file:') return window.location.href;
+    return window.location.origin + BASE_PATH + slugify(cup.name);
+  }
 
   let state = {
     role: sessionStorage.getItem(ROLE_SESSION_KEY) || null,
@@ -42,9 +93,42 @@
     loginError: '',
     tournaments: loadTournaments(),
     selectedId: null,
+    pendingSlug: getSlugFromUrl(),
     activeTab: 'overview',
     groupRoundView: {},
   };
+
+  function syncSelectionFromSlug(replaceUrl = true) {
+    if (!state.pendingSlug) return;
+    const match = state.tournaments.find((t) => slugify(t.name) === state.pendingSlug);
+    if (match) {
+      state.selectedId = match.id;
+      if (match.stage === 'knockout') state.activeTab = 'knockout';
+      else if (match.stage === 'groups') state.activeTab = 'groups';
+      else if (match.stage === 'draw') state.activeTab = 'draw';
+      else state.activeTab = 'overview';
+      updateBrowserUrl(match, replaceUrl);
+      state.pendingSlug = null;
+    }
+  }
+
+  syncSelectionFromSlug(true);
+
+  window.addEventListener('popstate', () => {
+    const slug = getSlugFromUrl();
+    if (!slug) {
+      state.selectedId = null;
+      state.pendingSlug = null;
+      render();
+      return;
+    }
+    const match = state.tournaments.find((t) => slugify(t.name) === slug);
+    if (match) {
+      state.selectedId = match.id;
+      state.pendingSlug = null;
+      render();
+    }
+  });
 
   function getAdminPass() {
     return localStorage.getItem(ADMIN_PASS_KEY) || DEFAULT_ADMIN_PASS;
@@ -97,8 +181,11 @@
         if (data.data.length > 0) {
           state.tournaments = data.data;
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state.tournaments));
-          if (state.selectedId && !state.tournaments.some((t) => t.id === state.selectedId)) {
+          if (state.pendingSlug) {
+            syncSelectionFromSlug(true);
+          } else if (state.selectedId && !state.tournaments.some((t) => t.id === state.selectedId)) {
             state.selectedId = null;
+            updateBrowserUrl(null, true);
           }
           render();
         } else if (state.tournaments.length > 0) {
@@ -1152,6 +1239,8 @@
             return updated;
           });
           closeModal();
+          const editedCup = state.tournaments.find((x) => x.id === existing.id);
+          if (editedCup) updateBrowserUrl(editedCup, true);
           showToast('Gincana atualizada');
           return;
         }
@@ -1184,6 +1273,7 @@
         state.tournaments = [newT, ...state.tournaments];
         state.selectedId = newT.id;
         state.activeTab = 'overview';
+        updateBrowserUrl(newT);
         saveTournaments();
         closeModal();
         render();
@@ -1901,12 +1991,13 @@
           <h2 class="page-title">${esc(t.name)}</h2>
           <span class="pill ${st.cls}">${st.label}</span>
         </div>
-        ${admin ? `
-          <div class="flex gap-2">
+        <div class="flex gap-2">
+          <button class="btn btn-secondary btn-sm" id="btn-copy-link">${SVG.link} Link</button>
+          ${admin ? `
             ${!hasAnyResultSaved(t) ? `<button class="btn btn-secondary btn-sm" id="btn-edit-cup">${SVG.edit} Editar</button>` : ''}
             <button class="btn btn-danger btn-sm" id="btn-reset-cup">${SVG.rotate} Resetar</button>
-          </div>
-        ` : ''}
+          ` : ''}
+        </div>
       </div>
 
       <div class="tabs">
@@ -1939,7 +2030,12 @@
       </main>
     `;
 
-    document.getElementById('nav-home').onclick = () => { state.selectedId = null; render(); };
+    document.getElementById('nav-home').onclick = () => {
+      state.selectedId = null;
+      state.pendingSlug = null;
+      updateBrowserUrl(null);
+      render();
+    };
     document.getElementById('btn-switch-role').onclick = () => {
       state.role = null;
       sessionStorage.removeItem(ROLE_SESSION_KEY);
@@ -1960,10 +2056,12 @@
         const id = card.dataset.openCup;
         const cup = state.tournaments.find((x) => x.id === id);
         state.selectedId = id;
+        state.pendingSlug = null;
         if (cup.stage === 'knockout') state.activeTab = 'knockout';
         else if (cup.stage === 'groups') state.activeTab = 'groups';
         else if (cup.stage === 'draw') state.activeTab = 'draw';
         else state.activeTab = 'overview';
+        updateBrowserUrl(cup);
         render();
       };
     });
@@ -1983,7 +2081,23 @@
 
     if (!selected) return;
 
-    document.getElementById('btn-back-dash').onclick = () => { state.selectedId = null; render(); };
+    document.getElementById('btn-back-dash').onclick = () => {
+      state.selectedId = null;
+      state.pendingSlug = null;
+      updateBrowserUrl(null);
+      render();
+    };
+    const btnCopyLink = document.getElementById('btn-copy-link');
+    if (btnCopyLink) {
+      btnCopyLink.onclick = () => {
+        const url = getCupShareUrl(selected);
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(url).then(() => showToast('Link copiado'));
+        } else {
+          showToast(url);
+        }
+      };
+    }
     app.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.onclick = () => { state.activeTab = btn.dataset.tab; render(); };
     });

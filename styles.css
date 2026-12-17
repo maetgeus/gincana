@@ -812,8 +812,9 @@ tr.qual-wildcard td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
 
 .modal-body {
   padding: 20px;
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
+  max-height: calc(90dvh - 130px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;

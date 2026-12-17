@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <title>Redirecionando...</title>
+  <script>
+    (function () {
+      var segs = window.location.pathname.split('/').filter(Boolean);
+      // On GitHub Pages project site (/gincana/whentaken), segs[0] is repo name, rest is slug
+      if (segs.length >= 2) {
+        var base = '/' + segs[0] + '/';
+        var slug = segs.slice(1).join('/');
+        window.location.replace(base + '?p=' + encodeURIComponent(slug));
+      } else if (segs.length === 1) {
+        window.location.replace('/?p=' + encodeURIComponent(segs[0]));
+      } else {
+        window.location.replace('/');
+      }
+    })();
+  </script>
+</head>
+<body></body>
+</html>
